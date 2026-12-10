@@ -238,3 +238,12 @@ html{overflow-x:clip}
 .tok-life{background:light-dark(#e3f0fb,#1d3347)}
 .tok-pad{background:light-dark(#e8f5e9,#1f3023);opacity:.75}
 .arr{opacity:.45;font-size:12px}
+.legal{margin:18px 10px 24px;padding:12px;border-top:1px solid var(--line);font-size:11.5px;line-height:1.65;color:var(--mut)}
+.legal b{color:var(--ink)}
+.legal>b{display:block;font-size:12px;margin-bottom:6px}
+.legal p{margin:0 0 7px}
+.legal .src{margin:0}
+.legal a{color:inherit}
+.legalchip{display:inline-block;margin-top:7px;padding:3px 8px;border:1px solid var(--line);border-radius:999px;font-size:11px;color:var(--mut);text-decoration:none}
+.legalchip:hover{border-color:var(--mut)}
+button.legalchip{font-family:inherit;background:none;cursor:pointer}

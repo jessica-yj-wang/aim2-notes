@@ -6,10 +6,20 @@ Harvard BMIF 203 / BMI 702（AI in Medicine II, Spring 2026）13 週課程的中
 - 名詞表 309 條（中英對照）
 - 以 Traditional Chinese 撰寫
 
-## 版權聲明
+## 使用聲明與著作權
 
-本站為**個人學習筆記**。課程投影片版權屬原作者（Marinka Zitnik, Harvard Medical School；Sara Gerke, University of Illinois College of Law），
-其中引用的期刊圖表版權屬各該出版者。本站僅供學習與討論使用，請勿轉載或作商業用途。
+本站為**個人自我學習筆記**，**無任何商業用途**，亦非哈佛大學或講者之官方教材。
+
+頁面中的投影片截圖，著作權仍屬原講者與其所屬機構所有：
+
+- 第 1、3、4、7–11、13 週：哈佛醫學院 Marinka Zitnik 教授
+- 第 2、5、6 週：G. Kuling 講者
+- 第 12 週：伊利諾大學法學院 Sara Gerke 教授
+
+截圖中引用之期刊圖表，著作權屬各該作者與出版者（如 *Nature*、*JAMA*、*Cell* 等）。
+
+本站文字為學習者之改寫與整理，不代表講者立場；若有錯誤由本站負責。
+**請勿轉載或作商業使用。** 如權利人認為不妥，請來信告知，將立即移除。
 
 課程網站：https://zitniklab.hms.harvard.edu/AIM2
 
