@@ -1,0 +1,274 @@
+<header class="hero">
+  <div class="wrap">
+    <small>Harvard BMIF 203 / BMI 702 · AIM 2：醫學人工智慧 II · 2026 春季 · 第 12 週（客座講者：Sara Gerke，伊利諾大學法學院）</small>
+    <h1>第 12 週　醫療 AI 的法規、責任與資料隱私</h1>
+    <p>原講義主題：健康 AI／ML 產品的生命週期與法規、法律責任、資料隱私。前面十一週都在問「做得出來嗎、準不準」；這一週問的是完全不同的三個問題——<mark>這個東西算不算醫療器材？出事了誰要負責？病人的資料可以這樣用嗎？</mark></p>
+    <nav class="map" style="--n:5" aria-label="本章路線圖">
+      <a class="stop" href="#s1"><i>1</i><b>算不算醫療器材</b><span>定義與例外</span></a>
+      <a class="stop" href="#s2"><i>2</i><b>法規途徑</b><span>510(k)／De Novo／PMA</span></a>
+      <a class="stop" href="#s3"><i>3</i><b>標示</b><span>AI 營養標示</span></a>
+      <a class="stop" href="#s4"><i>4</i><b>上市後與系統觀點</b><span>適應性演算法</span></a>
+      <a class="stop" href="#s5"><i>5</i><b>責任與資料隱私</b><span>誰要負責</span></a>
+    </nav>
+  </div>
+</header>
+
+<section id="s0"><div class="wrap">
+<h2>本章導讀</h2>
+<p class="lead">這一章的主線是 Gerke 教授的「<b>健康 AI 產品生命週期</b>」架構：從「這是不是醫療器材」開始，一路走到法規途徑、上市許可、上市後的持續風險監測，最後跳到「系統觀點」。中間穿插責任與隱私兩大主題。</p>
+<div class="callout" style="border-left-color:#c0392b"><b class="h">重要聲明</b>本章整理的是美國法規架構（FDA／FDCA／HIPAA）的課程內容，<mark>不構成法律意見</mark>，也不直接適用於台灣。最後一節補充了台灣對應制度的概略對照，同樣僅供理解，實際法遵問題請諮詢法律專業與各機構的研究倫理委員會。</p></div>
+<div class="supp"><strong>先備小抄：五個縮寫</strong>
+<p><b>FDCA</b>＝《聯邦食品、藥品及化粧品法》，美國規範食品藥品與醫療器材的母法。<b>FDA</b>＝美國食品藥物管理局。</p>
+<p><b class="t" data-k="samd">SaMD</b>＝軟體即醫療器材（Software as a Medical Device）；<b>SiMD</b>＝醫療器材中的軟體（Software in a Medical Device）。</p>
+<p><b class="t" data-k="hipaa">HIPAA</b>＝美國《健康保險可攜與責任法》，規範受保護健康資訊的使用與揭露。</p>
+<p style="margin:0"><b class="t" data-k="tplc">TPLC</b>＝全產品生命週期（Total Product Life Cycle），FDA 對適應性演算法採取的監管思維。</p></div>
+<h3>讀完這一章，你應該能夠……</h3>
+<ol>
+<li>用 FDCA 的器材定義與 520(o) 的五類例外，判斷一個健康軟體是否可能落入醫療器材的管制。</li>
+<li>比較 510(k)、De Novo 與 PMA 三條途徑在風險等級、資料要求與法規負擔上的差異。</li>
+<li>說明「AI 營養標示」的構想與應該揭露的十一類資訊。</li>
+<li>用 Price、Gerke 與 Cohen 的八種情境，推論醫師在不同狀況下使用 AI 的責任風險。</li>
+<li>區分受保護健康資訊、去識別化資訊，以及不受 HIPAA 涵蓋的健康資訊。</li>
+</ol>
+<label class="done"><input type="checkbox" data-done="s0">這一節我讀完了</label>
+</div></section>
+
+<section id="s1"><div class="wrap">
+<h2>1　第一個問題：這算不算醫療器材？</h2>
+<h3>1.1　生命週期架構</h3>
+<p>第 5 頁：Gerke 的架構把健康 AI／ML 產品的監管拆成五個關卡——(1) 是不是醫療器材？(2) 走哪條法規途徑、要符合什麼要求？(3) 上市許可。上市之後還有 (4) 持續風險監測（含適應性演算法）與 (5) 系統觀點。</p>
+<figure><img src="img/w12/s5.jpg" alt="健康 AI 產品的生命週期" loading="lazy"><figcaption><b>講義第 5 頁</b>　上市前與上市後的完整生命週期（改編自 Gerke, <i>Yale Journal of Health Policy, Law &amp; Ethics</i> 2021）。</figcaption></figure>
+<h3>1.2　器材的法定定義</h3>
+<p>第 6 頁引述 FDCA 第 201(h)(1) 條。白話版的三個要件是：</p>
+<ul>
+<li>是一種器械、儀器、裝置、機器、植入物、體外試劑或類似物品（含零組件與配件）；而且</li>
+<li>(B) <b>意圖用於</b>疾病或其他狀況的<b>診斷</b>，或疾病的<b>治癒、緩解、治療或預防</b>；或 (C) 意圖影響人或動物身體的結構或任何功能；而且</li>
+<li><b>不是</b>透過體內化學作用達成其主要預期用途，也不依賴代謝達成目的（這一句是把藥品排除在外）。</li>
+</ul>
+<p>最後一句話很關鍵：「器材」<b>不包括</b>依第 520(o) 條排除的軟體功能。</p>
+<div class="plain"><b class="h">白話說：「意圖用於」四個字是整個判斷的樞紐</b>同一段程式碼，寫成「記錄你每天的步數，幫助你維持健康生活」就可能不是器材；寫成「偵測心房顫動」就可能是器材。<mark>決定的不是技術，而是製造商宣稱的用途（intended use）</mark>。這也是為什麼很多健康 App 的文案寫得非常小心。</div>
+<h3>1.3　三種軟體類型</h3>
+<p>第 7 頁（依 IMDRF 國際醫療器材法規管理者論壇的分類）：</p>
+<table class="stack"><thead><tr><th>類型</th><th>定義</th><th>例子</th></tr></thead><tbody>
+<tr><td><b>SaMD</b>　軟體即醫療器材</td><td>意圖用於一個或多個醫療目的，且<b>不需成為硬體醫療器材的一部分</b>就能達成這些目的</td><td>分析眼底影像判讀糖尿病視網膜病變的軟體</td></tr>
+<tr><td><b>SiMD</b>　醫療器材中的軟體</td><td><b>嵌在</b>醫療器材裡的軟體</td><td>超音波機器內部的影像處理程式</td></tr>
+<tr><td><b>用於維護或製造</b>醫療器材的軟體</td><td>生產端的軟體</td><td>器材製造流程的控制系統</td></tr>
+</tbody></table>
+<figure><img src="img/w12/s7.jpg" alt="三種軟體類型" loading="lazy"><figcaption><b>講義第 7 頁</b>　SaMD、SiMD，以及用於維護或製造醫療器材的軟體。</figcaption></figure>
+<h3>1.4　五類「非器材」軟體功能</h3>
+<p>第 8 頁：FDCA 第 520(o) 條把五類軟體功能排除在器材之外——</p>
+<ol>
+<li><b>醫療機構的行政支援</b>（520(o)(1)(A)）：排班、帳務等。</li>
+<li><b>維持或鼓勵健康生活型態</b>（(B)）：一般健康與健身類應用。</li>
+<li><b>作為電子病歷</b>（(C)）。</li>
+<li><b>傳輸、儲存、轉換格式或顯示</b>資料與結果（(D)）。</li>
+<li><b class="t" data-k="cdss">臨床決策支援軟體</b>（(E)）：但要符合法定條件才算例外。</li>
+</ol>
+<div class="plain"><b class="h">白話說：第 5 類是最難的一類</b>臨床決策支援的例外有附帶條件，核心精神是：軟體必須讓醫療人員<mark>能夠獨立檢視它建議的依據</mark>，而不是叫醫師直接照做。換句話說，<b>可解釋性在這裡不只是學術追求，而是法規要件</b>——這正好把第 7 週（可解釋性）和這一週接了起來。一個黑盒子模型若只輸出「風險 0.87」而無法說明依據，就比較難主張自己落在這個例外裡。</div>
+<div class="widget" id="devW">
+<h4>互動：這個軟體可能是醫療器材嗎？</h4>
+<p class="sub">依 FDCA 的定義與 520(o) 的例外做一個<b>簡化</b>的判斷流程。這是教學示意，不是法律意見。</p>
+<div id="devBox"></div>
+<div id="devOut" class="mini"></div>
+</div>
+<label class="done"><input type="checkbox" data-done="s1">這一節我讀完了</label>
+</div></section>
+
+<section id="s2"><div class="wrap">
+<h2>2　法規途徑：510(k)、De Novo 與 PMA</h2>
+<p>第 10–11 頁的比較表（改編自 Gerke et al., <i>Nature Medicine</i> 2020）：</p>
+<div class="scroll"><table><thead><tr><th>項目</th><th>510(k) 上市前通知</th><th>De Novo 分類申請</th><th>PMA 上市前核准</th></tr></thead><tbody>
+<tr><td><b>目的</b></td><td>與已合法上市之「對照器材」（predicate）實質相等的低／中風險器材之放行</td><td>沒有對照器材可比的低至中風險新器材的分類</td><td>高風險器材的核准途徑</td></tr>
+<tr><td><b>風險等級</b></td><td>低至中（第 I、II 類）</td><td>低至中（新穎的第 I 或 II 類）</td><td>高（第 III 類）</td></tr>
+<tr><td><b>資料要求</b></td><td>有限，<b>很少需要臨床資料</b></td><td>視新穎性與風險，可能需要臨床測試</td><td>廣泛，通常<b>包含臨床試驗</b></td></tr>
+<tr><td><b>許可標準</b></td><td>與對照器材<b>實質相等</b></td><td>安全性與有效性的<b>合理保證</b>（第 II 類）</td><td>安全性與有效性的合理保證</td></tr>
+<tr><td><b>法規負擔</b></td><td>較低</td><td>中等</td><td>高</td></tr>
+<tr><td><b>管制措施</b></td><td>一般管制；必要時加特別管制</td><td>一般管制，常加特別管制</td><td>一般管制＋上市前核准</td></tr>
+<tr><td><b>申請成本</b></td><td>相對低</td><td>中等</td><td>高（含臨床試驗與大量資料）</td></tr>
+</tbody></table></div>
+<figure><img src="img/w12/s11.jpg" alt="三條法規途徑比較" loading="lazy"><figcaption><b>講義第 11 頁</b>　510(k)、De Novo 與 PMA 的比較。</figcaption></figure>
+<div class="callout"><b class="h">流病讀法：為什麼「510(k) 很少需要臨床資料」值得警覺</b>
+<p>實質相等的判斷是拿新器材和<b>既有的對照器材</b>比，而不是直接證明它對病人有益。這會產生兩個問題：</p>
+<p>(1) <b>對照器材的連鎖</b>：A 以 B 為對照、B 以 C 為對照……最初那個器材可能是數十年前核准的，原始臨床證據很薄弱。</p>
+<p>(2) <b>缺少前瞻臨床證據</b>：多數影像 AI 以回溯性資料集的判讀表現（如 AUROC）取得放行，很少有前瞻性、以病人結果為終點的試驗。所以<mark>「FDA 放行」不等於「已證實能改善病人預後」</mark>——這是評讀醫療 AI 產品時最常見的誤解。</p></div>
+<div class="widget" id="pathW">
+<h4>互動：這個產品可能走哪條途徑？</h4>
+<p class="sub">選擇風險等級與是否有對照器材，看對應的途徑與資料要求。<b>簡化</b>示意。</p>
+<div class="btns" id="pathBtns"></div>
+<div id="pathOut" class="mini"></div>
+</div>
+<h3>2.1　適應性演算法與預定變更管制計畫</h3>
+<p>第 12 頁的核心對比：</p>
+<ul>
+<li><b class="t" data-k="locked">鎖定式演算法</b>：同樣的輸入每次都給出同樣的結果，使用過程中不會改變。</li>
+<li><b class="t" data-k="adaptive">適應性演算法</b>：會隨著套用到新資料而改變。</li>
+</ul>
+<p>FDA 的回應是<b>全產品生命週期（TPLC）監管取徑</b>，核心工具是<b class="t" data-k="pccp">預定變更管制計畫</b>（Predetermined Change Control Plan, PCCP）——廠商事先寫明「我未來打算怎麼改、改到什麼範圍、怎麼驗證」，經核准後在該範圍內更新模型就不必每次重新送審。</p>
+<figure><img src="img/w12/s12.jpg" alt="適應性演算法與 TPLC" loading="lazy"><figcaption><b>講義第 12 頁</b>　鎖定式 vs 適應性演算法，以及 FDA 的 TPLC 取徑與預定變更管制計畫。</figcaption></figure>
+<div class="plain"><b class="h">白話說：為什麼適應性演算法這麼難管</b>傳統器材核准的是「這一個版本」。但會持續學習的模型，核准三個月後可能已經和當初被審查的那個不一樣了——<mark>你核准的到底是哪個模型？</mark>PCCP 的解法是：不核准單一版本，而是核准「一套允許的改變規則」，有點像核准一份研究計畫書而不是核准單一次分析。</div>
+<label class="done"><input type="checkbox" data-done="s2">這一節我讀完了</label>
+</div></section>
+
+<section id="s3"><div class="wrap">
+<h2>3　標示：向食品營養標示學習</h2>
+<h3>3.1　為什麼要談標示</h3>
+<p>第 14 頁的類比很巧妙：現代食品標示有四個關鍵元素——營養標示、包裝正面（FOP）標示系統、運用 App 等現代科技、以及額外標示（如成分標示）。Gerke 主張 AI／ML 醫療器材的標示也應該對應這四塊：<b>AI Facts 標示</b>、<b>FOP AI 標示系統</b>、運用 App、以及額外標示（使用說明等）。</p>
+<figure><img src="img/w12/s14.jpg" alt="食品標示對醫療 AI 標示的啟發" loading="lazy"><figcaption><b>講義第 14 頁</b>　食品標示四元素與 AI／ML 醫療器材標示的對應（Gerke, <i>Emory Law Journal</i> 2025）。</figcaption></figure>
+<h3>3.2　AI Facts 標示應包含的十一類資訊</h3>
+<p>第 16 頁（Gerke, <i>The George Washington Law Review</i> 2023）：</p>
+<ol>
+<li><b>模型識別資訊</b>（Model identifiers）</li>
+<li><b>模型類型</b>（Model type）</li>
+<li><b>模型特性</b>（Model characteristics）</li>
+<li><b>使用適應症</b>（Indications for use）</li>
+<li><b>驗證與模型效能</b>（Validation &amp; model performance）</li>
+<li><b>資料集的細節</b>（Details on the data sets）</li>
+<li><b>使用前準備與應用方式</b></li>
+<li><b>模型限制、警語與注意事項</b></li>
+<li><b>替代選擇</b>（Alternative choices）</li>
+<li><b>隱私與資安</b></li>
+<li><b>其他資訊</b></li>
+</ol>
+<figure><img src="img/w12/s16.jpg" alt="AI Facts 標示的十一類資訊" loading="lazy"><figcaption><b>講義第 16 頁</b>　AI 標示應揭露的十一類資訊，與食品營養標示並列。</figcaption></figure>
+<div class="callout"><b class="h">流病讀法：第 5、6、8 項正是你在評讀論文時問的問題</b>「驗證與效能」「資料集細節」「限制與警語」三項，等同於期刊要求的 TRIPOD／CONSORT-AI 報告項目——訓練族群是誰、如何切分驗證、在哪些次族群上測過、什麼情況下不該使用。把它寫進<b>法規強制的標示</b>，意義在於：這些資訊不再只是作者的自願揭露，而是使用者有權知道的事。</div>
+<p>第 15 頁列出設計 AI Facts 標示時要處理的九個問題：主要對象是誰、內容包含什麼、生成式 AI 帶來的挑戰、統一設計、放置位置、是否強制、是否為動態標示、利害關係人協作與實證研究、以及廣泛的教育與溝通。</p>
+<p>第 17 頁談<b>FOP AI 標示系統</b>（對應食品包裝正面的 Keyhole、Nutri-Score、Health Star Rating 等）：需要一套統一的系統、要先確定它的主要目的，並選擇是「總結式指標」還是「逐項式」呈現。第 18 頁建議用 App 等現代科技提升使用者識讀能力，而且應由 FDA 這類聯邦機構或獨立第三方提供。第 19 頁的額外標示則包含使用說明、<b>給病人的資訊單張</b>，以及 AI／ML 生成內容的標示。</p>
+<div class="widget" id="labelW">
+<h4>互動：做一張 AI Facts 標示</h4>
+<p class="sub">勾選一個產品實際揭露了哪些資訊，看看「標示完整度」。這能幫你在讀任何醫療 AI 產品說明或論文時，快速盤點缺了什麼。</p>
+<div id="labelBox"></div>
+<div id="labelOut" class="mini"></div>
+</div>
+<label class="done"><input type="checkbox" data-done="s3">這一節我讀完了</label>
+</div></section>
+
+<section id="s4"><div class="wrap">
+<h2>4　上市之後：數量、應用場域與系統觀點</h2>
+<h3>4.1　目前有多少產品通過？</h3>
+<p>第 21 頁（資料來源為 FDA 的 AI／ML 醫療器材清單）：</p>
+<div class="scroll"><table><thead><tr><th>途徑</th><th class="n">數量</th><th class="n">占比</th></tr></thead><tbody>
+<tr><td>510(k)</td><td class="n">1,376</td><td class="n">96.2%</td></tr>
+<tr><td>De Novo</td><td class="n">37</td><td class="n">2.6%</td></tr>
+<tr><td>PMA</td><td class="n">17</td><td class="n">1.2%</td></tr>
+<tr><td><b>合計</b></td><td class="n"><b>1,430</b></td><td class="n">100%</td></tr>
+</tbody></table></div>
+<figure><img src="img/w12/s21.jpg" alt="FDA 許可的 AI/ML 醫療器材數量" loading="lazy"><figcaption><b>講義第 21 頁</b>　依途徑分的 AI／ML 醫療器材數量。</figcaption></figure>
+<div class="callout"><b class="h">這張表是本章最值得記住的一個數字</b><mark>超過 96% 的 AI 醫療器材走的是 510(k)——也就是「很少需要臨床資料」的那條路。</mark>當你看到「已獲 FDA 許可」時，這通常意味著「與某個既有器材實質相等」，而不是「經過臨床試驗證實能改善病人結果」。</div>
+<h3>4.2　應用領域與市場</h3>
+<p>第 26 頁把應用分成四大類：<b>臨床照護</b>、<b>研究與開發</b>、<b>工作流程最佳化</b>、<b>直接面向消費者（DTC）的用途</b>。第 22–25 頁各舉了實例，包括自動判讀糖尿病視網膜病變的 LumineticsCore、腦出血分流的 Brainomix 360 Triage ICH、以及 Apple Watch 的心電圖 App。</p>
+<p>第 27 頁引用市場研究的預測：2030 年全球醫療 AI 市場規模約 1,641.6 億美元，2024–2030 年複合年成長率約 49.1%。</p>
+<figure><img src="img/w12/s26.jpg" alt="四大應用領域" loading="lazy"><figcaption><b>講義第 26 頁</b>　臨床照護、研發、工作流程最佳化與直接面向消費者的用途。</figcaption></figure>
+<p class="note">補充：市場預測數字來自商業研究機構（MarketsandMarkets），不同機構的估計差異很大，引用時宜標明來源與年份。</p>
+<h3>4.3　系統觀點</h3>
+<p>第 29–30 頁是整個法規部分的結論（Gerke, Babic, Evgeniou &amp; Cohen, <i>npj Digital Medicine</i> 2020）：<mark>FDA 這類監管機關需要把視野從「評估醫療 AI／ML 產品」擴大到「評估系統」。</mark></p>
+<figure><img src="img/w12/s30.jpg" alt="系統觀點" loading="lazy"><figcaption><b>講義第 30 頁</b>　從評估單一產品，擴大到評估整個系統。</figcaption></figure>
+<div class="plain"><b class="h">白話說：什麼叫「系統」</b>一個 AI 工具的實際效果，不只取決於模型本身，還取決於<b>它被放進什麼流程</b>：誰來看它的輸出、看到之後會不會改變決定、警示太多會不會疲乏、它和醫院既有的分流規則怎麼互動。同一個模型放在醫學中心和社區診所，效果可能完全不同。只審查「模型」而不審查「系統」，等於只看藥的成分而不看它被怎麼使用。</div>
+<h3>4.4　課堂案例</h3>
+<p>第 32 頁的案例題：「假設你是某國的 FDA，擁有完全的立法授權，你會怎麼管？」五個子題是——</p>
+<ol>
+<li>你會要求 AI 廠商提供哪些<b>訓練資料</b>的資訊？你會怎麼檢查與減緩偏誤？</li>
+<li>你會怎麼管<b>黑盒子演算法</b>？會允許它們上市嗎？若允許，條件是什麼？</li>
+<li>你會怎麼管<b>適應性演算法</b>？如何確保它上市時安全有效、並在整個生命週期維持如此？要怎麼監測？</li>
+<li>你會怎麼管<b>生成式 AI</b>（如大型語言模型）？怎麼處理幻覺、跨提示的變異性、輸出不一致等風險？</li>
+<li>你要怎麼確保它在<b>不同場域</b>（偏鄉醫院 vs 專科診所）與<b>不同使用者</b>（臨床人員 vs 病人）之間都安全有效？</li>
+</ol>
+<label class="done"><input type="checkbox" data-done="s4">這一節我讀完了</label>
+</div></section>
+
+<section id="s5"><div class="wrap">
+<h2>5　責任：出事了誰負責？</h2>
+<h3>5.1　八種情境</h3>
+<p>第 34 頁是本章最實用的一張表（Price, Gerke &amp; Cohen, <i>JAMA</i> 2019）。它用三個變項組合出八種情境：AI 給的建議是<b>標準照護</b>還是<b>非標準照護</b>、AI 的建議<b>正確</b>還是<b>不正確</b>、醫師<b>採納</b>還是<b>拒絕</b>。</p>
+<div class="scroll"><table><thead><tr><th class="n">情境</th><th>AI 的建議</th><th>AI 是否正確</th><th>醫師</th><th>病人結果</th><th>可能的法律結果</th></tr></thead><tbody>
+<tr><td class="n">1</td><td>標準照護</td><td>正確</td><td>採納</td><td>良好</td><td>無傷害、無責任</td></tr>
+<tr><td class="n">2</td><td>標準照護</td><td>正確</td><td><b>拒絕</b></td><td>不良</td><td><b>有傷害、有責任</b></td></tr>
+<tr><td class="n">3</td><td>標準照護</td><td>不正確（標準照護本身是錯的）</td><td>採納</td><td>不良</td><td>有傷害、<b>但無責任</b></td></tr>
+<tr><td class="n">4</td><td>標準照護</td><td>不正確</td><td>拒絕</td><td>良好</td><td>無傷害、無責任</td></tr>
+<tr><td class="n">5</td><td>非標準照護</td><td>正確（標準照護是錯的）</td><td>採納</td><td>良好</td><td>無傷害、無責任</td></tr>
+<tr><td class="n">6</td><td>非標準照護</td><td>正確</td><td>拒絕</td><td>不良</td><td>有傷害、<b>但無責任</b></td></tr>
+<tr><td class="n">7</td><td>非標準照護</td><td><b>不正確</b></td><td><b>採納</b></td><td>不良</td><td><b>有傷害、有責任</b></td></tr>
+<tr><td class="n">8</td><td>非標準照護</td><td>不正確</td><td>拒絕</td><td>良好</td><td>無傷害、無責任</td></tr>
+</tbody></table></div>
+<figure><img src="img/w12/s34.jpg" alt="八種責任情境" loading="lazy"><figcaption><b>講義第 34 頁</b>　八種情境與可能的法律結果（紅框為課堂特別標註的情境 2 與情境 7）。</figcaption></figure>
+<div class="key"><strong>這張表的核心洞見</strong>比較情境 3 與情境 7：兩者 AI 都錯了、醫師都採納了、病人結果都不好，但<mark>情境 3 無責任、情境 7 有責任</mark>。差別只在於 AI 建議的是不是「標準照護」。換句話說，在現行侵權法下，<b>跟著標準走，即使出錯也受保護；偏離標準走，即使 AI 有道理，出錯就要承擔</b>。</div>
+<div class="plain"><b class="h">白話說：這對 AI 的推廣是一個制度性的剎車</b>AI 最有價值的時候，正是它發現「標準照護在這位病人身上不適用」的時候（情境 5、6）。但法律的誘因結構告訴醫師：採納非標準建議，賭對了沒有獎勵，賭錯了要負責。所以<mark>現行責任規則其實鼓勵醫師只把 AI 當成「確認標準照護」的工具</mark>，這會系統性地壓抑 AI 的潛在效益。這是 Price 等人論文的主要論點之一。</div>
+<div class="widget" id="liabW">
+<h4>互動：八種情境的責任推演</h4>
+<p class="sub">選擇三個條件，看可能的法律結果與理由。依據 Price, Gerke &amp; Cohen（<i>JAMA</i> 2019）對現行美國侵權法的分析，<b>非法律意見</b>。</p>
+<div class="btns" id="liabBtns"></div>
+<div id="liabOut" class="mini"></div>
+</div>
+<h3>5.2　陪審團怎麼想？</h3>
+<p>第 36 頁（Price, Gerke &amp; Cohen, <i>Journal of Nuclear Medicine</i> 2021，結合 Tobia et al. 的實證研究）：把上述的法律分析拿去和<b>潛在陪審員的實際判斷</b>比對。研究結果有些支持原本的法律分析，有些則顯示陪審團的結論可能與分析不同——<mark>也就是說，就算法理上「應該無責任」，實際上仍有被判定有責任的風險</mark>。</p>
+<h3>5.3　生成式 AI 的特殊問題</h3>
+<p>第 35 頁：OpenAI 的服務條款（第 9 條「醫療用途」）明定，其服務<b>不意圖用於任何健康狀況的診斷或治療</b>，使用者必須自行負責遵守在醫療情境下使用服務的相關法律。Duffourc 與 Gerke（<i>JAMA</i> 2023）進一步分析了生成式 AI 在醫療中對醫師的責任風險與對病人的安全疑慮。</p>
+<div class="plain"><b class="h">白話說：這段條款的實際意義</b>廠商在合約層面把風險推給使用者。所以當醫師用通用型語言模型輔助臨床決策時，<b>既沒有 FDA 的審查背書，也沒有廠商的責任承擔</b>——風險幾乎完全落在醫師與醫療機構身上。這也是為什麼醫院多半禁止把通用型聊天機器人用於診療決策。</div>
+<h3>5.4　責任的生態系</h3>
+<p>第 37 頁：責任不只落在醫師身上，而是一個生態系——<b>醫師</b>、<b>醫院</b>、<b>製造商</b>。各自承擔的責任型態不同（例如製造商可能面臨產品責任，醫院可能面臨採購與監督上的責任）。</p>
+<figure><img src="img/w12/s37.jpg" alt="責任生態系" loading="lazy"><figcaption><b>講義第 37 頁</b>　醫師、醫院與製造商構成的責任生態系。</figcaption></figure>
+<label class="done"><input type="checkbox" data-done="s5">這一節我讀完了</label>
+</div></section>
+
+<section id="s6"><div class="wrap">
+<h2>6　資料隱私</h2>
+<h3>6.1　HIPAA 的範圍與它的缺口</h3>
+<p>第 39 頁的架構圖是重點。它把健康資訊分成三塊：</p>
+<table class="stack"><thead><tr><th>類別</th><th>說明</th><th>是否受 HIPAA 管</th></tr></thead><tbody>
+<tr><td><b class="t" data-k="phi">受保護健康資訊（PHI）</b></td><td>由<b>受規範實體</b>（健康保險計畫、健康資訊交換中心、醫療服務提供者）產生的可識別個人之健康資訊</td><td><b>是</b></td></tr>
+<tr><td><b class="t" data-k="deid">去識別化健康資訊</b></td><td>例如移除 18 項識別碼</td><td><b>否</b>（去識別化後不再是 PHI）</td></tr>
+<tr><td><b>非受規範實體產生的健康資訊</b></td><td>穿戴裝置廠商、健康 App、消費性基因檢測公司等蒐集的資料</td><td><b>否</b></td></tr>
+</tbody></table>
+<p>此外，受規範實體委託處理業務的<b>業務夥伴</b>（business associate），需透過業務夥伴協議（BAA）承擔相應義務。</p>
+<figure><img src="img/w12/s39.jpg" alt="HIPAA 的涵蓋範圍" loading="lazy"><figcaption><b>講義第 39 頁</b>　PHI、去識別化資訊，以及不受 HIPAA 涵蓋的健康資訊。</figcaption></figure>
+<div class="callout"><b class="h">這張圖最重要的訊息：很多健康資料其實不受 HIPAA 保護</b>
+<p>你的 Apple Watch 心率、健康 App 裡的睡眠與飲食紀錄、連續血糖監測廠商的雲端資料、消費性基因檢測結果——這些<b>多半不是由受規範實體產生的</b>，因此落在 HIPAA 之外，只受一般消費者保護法與各州法律規範。第 40 頁因此提到美國各州陸續通過的<b>綜合性隱私法</b>（各州規定不一致，形成拼布式的法制）。</p>
+<p style="margin:0">另一個缺口是<b>去識別化</b>：一旦依規定移除 18 項識別碼，資料就不再是 PHI，可以相對自由地使用與分享。但在高維度資料（基因體、連續感測訊號、罕見疾病組合）上，<mark>「去識別化」與「不可再識別」並不等價</mark>——再識別風險是當代隱私研究的核心議題。</p></div>
+<h3>6.2　對研究者的實務意涵</h3>
+<ul>
+<li><b>資料來源決定義務</b>：同樣一筆血糖數值，來自醫院電子病歷與來自消費性 CGM App，適用的規範完全不同。</li>
+<li><b>去識別化不是免責符</b>：高維資料的再識別風險需要評估，不能只檢查「有沒有移除姓名與身分證字號」。</li>
+<li><b>跨境資料</b>：若與歐盟合作，還會涉及 GDPR；資料出境的規範與美國不同。</li>
+</ul>
+<h3>6.3　補充：台灣的對應制度（概略對照，非法律意見）</h3>
+<div class="supp"><p>以下為<b>補充</b>內容，不在講義中，僅供你把美國架構對應回台灣脈絡時參考。實際適用請洽法律專業與所屬機構的研究倫理委員會。</p>
+<ul>
+<li><b>醫療器材管理</b>：台灣自 2021 年施行《醫療器材管理法》，由衛福部食藥署（TFDA）主管，醫療器材分三等級，並已發布醫療器材軟體（含 AI／ML）相關的查驗登記與技術指引。</li>
+<li><b>個人資料</b>：《個人資料保護法》將病歷、醫療、健康檢查、基因等列為特種個人資料，原則禁止蒐集處理利用，有法定例外（例如學術研究且經一定程序處理後無從識別特定當事人）。</li>
+<li><b>人體研究</b>：《人體研究法》與《人體生物資料庫管理條例》規範研究倫理審查與生物資料庫（台灣人體生物資料庫 TWB 即依後者設立）的運作與資料釋出。</li>
+<li><b>和本章的對應</b>：美國的「去識別化後不受 HIPAA 管」與台灣個資法的「無從識別特定當事人」概念相近但條文要件不同；美國的 510(k) 實質相等制度，台灣則有相對應的查驗登記與臨床前／臨床資料要求。</li>
+</ul></div>
+<label class="done"><input type="checkbox" data-done="s6">這一節我讀完了</label>
+</div></section>
+
+<section id="s7"><div class="wrap">
+<h2>本章重點回顧</h2>
+<div class="recap">
+<ol>
+<li><b>生命週期五關卡</b>：是不是醫療器材 → 走哪條途徑 → 上市許可 → 持續風險監測（含適應性演算法）→ 系統觀點。</li>
+<li><b>是不是器材，取決於「意圖用途」而非技術</b>。FDCA 520(o) 排除五類軟體功能，其中臨床決策支援的例外附帶條件，精神是使用者必須能獨立檢視建議的依據——可解釋性在這裡是法規要件。</li>
+<li><b>三條途徑</b>：510(k)（實質相等、很少需要臨床資料）、De Novo（無對照器材的新穎低中風險器材）、PMA（高風險、通常需臨床試驗）。</li>
+<li><b>96% 以上走 510(k)</b>（1,376／1,430）。「FDA 放行」≠「臨床試驗證實能改善病人預後」。</li>
+<li><b>適應性演算法</b>：FDA 以全產品生命週期取徑與預定變更管制計畫（PCCP）處理——核准的是「允許的改變規則」，而不是單一版本。</li>
+<li><b>AI Facts 標示</b>：向食品標示學習，應揭露十一類資訊，其中驗證與效能、資料集細節、限制與警語三項，正對應研究報告規範所要求的項目。</li>
+<li><b>責任的八種情境</b>：關鍵在於 AI 建議的是不是標準照護。情境 3（跟著錯的標準）無責任、情境 7（採納錯的非標準建議）有責任。這在制度上抑制了 AI 最有價值的用途。</li>
+<li><b>生成式 AI</b>：通用型服務條款明示不供診療使用，既無法規審查也無廠商擔保，風險落在醫師與機構。</li>
+<li><b>HIPAA 有兩個大缺口</b>：非受規範實體產生的健康資料（穿戴裝置、健康 App、消費性基因檢測）不受其管；以及去識別化資料可自由使用，但高維資料的再識別風險並未因此消失。</li>
+</ol>
+</div>
+<label class="done"><input type="checkbox" data-done="s7">重點回顧完成</label>
+</div></section>
+
+<section id="s8"><div class="wrap">
+<h2>名詞表</h2>
+<p>本週出現的名詞，依出現順序排列。可輸入中文或英文搜尋。</p>
+<input class="gs" id="gs" type="search" placeholder="搜尋名詞，例如：SaMD、實質相等、去識別化" aria-label="搜尋名詞">
+<div class="gl" id="gl"></div>
+</div></section>
+
+<section id="s9"><div class="wrap">
+<h2>自我測驗：23 題選擇題</h2>
+<p>每題選一個答案，選完會立刻顯示對錯與解析。</p>
+<div id="quiz"></div>
+<div class="score"><span id="sc">已作答 0／23　答對 0 題</span><button type="button" id="reset">重新作答</button></div>
+</div></section>
+<footer><div class="wrap">本週依哈佛 AIM 2 第 12 講投影片（Sara Gerke，伊利諾大學法學院）改寫。本頁為課程學習筆記，<b>不構成法律意見</b>；標示「補充」的段落（含台灣制度對照）非講義原文。投影片截圖版權屬原作者，僅供個人學習。</div></footer>

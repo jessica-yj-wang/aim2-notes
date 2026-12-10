@@ -1,0 +1,275 @@
+<header class="hero">
+  <div class="wrap">
+    <small>Harvard BMIF 203 / BMI 702 · AIM 2：醫學人工智慧 II · 2026 春季 · 第 6 週（講者：Grey Kuling）</small>
+    <h1>第 6 週　醫學影像 II：視覺基礎模型、可解釋性與泛化</h1>
+    <p>原講義主題：視覺基礎模型、醫學影像判讀模型的開發與驗證、模型在不同族群間的穩健性與表現。上週的 CNN 與 U‑Net 是「一個任務訓練一個模型」；這週看的是「先在海量影像上預訓練一個通用編碼器，再用到許多任務」——以及這樣的模型換到別家醫院時，為什麼常常失靈。</p>
+    <nav class="map" aria-label="本章路線圖">
+      <a class="stop" href="#s1"><i>1</i><b>視覺基礎模型</b><span>ViT 與四種預訓練訊號</span></a>
+      <a class="stop" href="#s2"><i>2</i><b>病理基礎模型</b><span>多實例學習、圖塊編碼器</span></a>
+      <a class="stop" href="#s3"><i>3</i><b>可解釋性</b><span>Grad‑CAM、注意力、檢索</span></a>
+      <a class="stop" href="#s4"><i>4</i><b>泛化</b><span>分布偏移、聯邦學習</span></a>
+    </nav>
+  </div>
+</header>
+
+<section id="s0"><div class="wrap">
+<h2>本章導讀</h2>
+<p class="lead">這一週有一條貫穿的主線：<mark>表徵的品質不等於臨床安全</mark>（講義最後一頁）。一個模型在原醫院 AUROC 0.95，換一台掃描機、換一種染色，可能就掉到 0.7；它看起來在「看腫瘤」，其實可能在「認醫院」。</p>
+<h3>讀完這一章，你應該能夠……</h3>
+<ol>
+<li>比較傳統影像組學（人工特徵＋小模型）與基礎模型（大規模預訓練＋調整）的流程。</li>
+<li>說明視覺 Transformer 如何把影像變成詞元，以及它的好處與代價。</li>
+<li>區分四種建立基礎模型的預訓練訊號：自監督、對比學習、弱監督、多模態對齊。</li>
+<li>以「多實例學習」理解全切片影像的分析架構（圖塊編碼器＋切片彙整器），並比較平均、最大、注意力彙整。</li>
+<li>說明 Grad‑CAM、注意力圖、遮擋測試、檢索等可解釋性方法能說明什麼、不能說明什麼。</li>
+<li>列出常見的分布偏移類型與穩健評估的層級，並用一份檢核清單閱讀「基礎模型」論文。</li>
+</ol>
+<label class="done"><input type="checkbox" data-done="s0">這一節我讀完了</label>
+</div></section>
+
+<section id="s1"><div class="wrap">
+<h2>1　視覺基礎模型</h2>
+<h3>1.1　從人工特徵到基礎模型</h3>
+<p>第 4 頁對比兩個時代：</p>
+<div class="grid2">
+<div class="callout"><b class="h">過去：人工特徵＋小型監督模型</b>影像 → 分割出感興趣區域（ROI）→ 擷取人工設計的特徵（灰階共生矩陣 GLCM、Haralick 紋理特徵、形狀）→ 傳統機器學習（支持向量機、邏輯斯迴歸）→ 結果。</div>
+<div class="callout"><b class="h">現在：大規模預訓練＋調整</b>大型影像資料集 → 基礎模型（通常是 ViT）→ 微調或<b class="t" data-k="linprobe">線性探測</b> → 多種任務（診斷、預後、突變預測等）。</div>
+</div>
+<p>講義強調<b>不變的是</b>：資料有限、領域偏移、臨床現實。</p>
+<p>前者稱為<b class="t" data-k="radiomics">影像組學</b>。對流病研究者來說，影像組學很好理解：先把影像轉成上百個數值特徵（紋理、形狀、強度分布），再像處理問卷變項一樣，做特徵選擇（卡方檢定、LASSO）、建模（SVM），用交叉驗證評估。第 5 頁（Du et al., 2022）就是一個比較研究：同樣用肝膽期顯影 MRI 為肝腫瘤分級，一條路是影像組學（Pyradiomics 擷取特徵 → 卡方與 LASSO 選擇 → SVM），另一條是深度學習（擷取圖塊、正規化 → DenseNet → 資料擴增訓練），最後用 ROC 比較。</p>
+<figure><img src="img/w6/s5.jpg" alt="影像組學與深度學習流程比較" loading="lazy"><figcaption><b>講義第 5 頁</b>　上：影像組學流程；下：深度學習流程。兩者都從人工圈選腫瘤開始。</figcaption></figure>
+
+<h3>1.2　承諾與問題</h3>
+<p>第 6 頁：</p>
+<ul>
+<li><b>承諾</b>：<mark>一個編碼器、多個任務、更少的任務專屬資料</mark>。同一個基礎編碼器可以接到診斷、預後、突變預測、治療反應等不同的下游任務。</li>
+<li><b>問題</b>：不同的掃描機、不同的染色顏色、不同的醫院、略微偏移的分布；模態異質、標籤有雜訊；醫院特有的假影與捷徑；校準與可靠度。</li>
+</ul>
+<figure><img src="img/w6/s6.jpg" alt="基礎模型的承諾與問題" loading="lazy"><figcaption><b>講義第 6 頁</b>　左：一個基礎編碼器服務多個任務；右：真實世界的異質性。</figcaption></figure>
+
+<h3>1.3　從卷積到詞元：視覺 Transformer</h3>
+<p>第 7 頁：CNN 的特點是局部感受野與平移等變性；<b class="t" data-k="vit">ViT</b> 則是把影像<b>切成小圖塊</b>（patchify），再用全域自注意力。轉變的本質是：<mark>從「局部濾波器」變成「全域的詞元互動」</mark>。</p>
+<p>第 9 頁展開 ViT 編碼器的內部（以腦瘤 MRI 分類為例：腦膜瘤、膠質瘤、腦下垂體瘤）：</p>
+<ol>
+<li>把影像切成固定大小的圖塊（例如 16×16 像素），每個圖塊攤平成一條向量。</li>
+<li>經過線性投影變成圖塊嵌入，再加上位置嵌入（第 2 週的概念），前面還會加一個類似 BERT 的 [CLS] 詞元。</li>
+<li>送進 Transformer 編碼器：多頭注意力 → 層正規化 → MLP，重複多層。注意力公式和第 2 週完全一樣：\(\text{Attention}(Q,K,V)=\text{softmax}(QK^\top/\sqrt{d})V\)。</li>
+<li>取 [CLS] 的輸出接 MLP 分類頭。</li>
+</ol>
+<figure><img src="img/w6/s9.jpg" alt="視覺 Transformer 編碼器" loading="lazy"><figcaption><b>講義第 9 頁</b>　圖塊＋位置嵌入 → Transformer 編碼器 → MLP 分類頭。右側為單一編碼器層的結構。</figcaption></figure>
+<p><b>代價與好處</b>（第 8 頁）：</p>
+<table class="stack"><thead><tr><th>ViT 帶來的</th><th>ViT 的代價</th></tr></thead><tbody>
+<tr><td>全域情境：圖塊之間任意距離都能直接互動</td><td>非常需要資料：缺少 CNN 內建的「局部性」假設，要靠大量資料自己學</td></tr>
+<tr><td>彈性的尺度：圖塊數可變，適合不同大小的影像</td><td>運算量大：注意力對圖塊數是平方成長（第 2 週）</td></tr>
+<tr><td>與模態無關的介面：任何東西切成詞元都能接進同一架構，方便與文字結合</td><td>對分布偏移敏感</td></tr>
+</tbody></table>
+
+<h3>1.4　什麼是「好的」表徵？</h3>
+<p>第 10 頁用三張散布圖說明（每個點是一張影像在嵌入空間中的位置）：</p>
+<ul>
+<li><b>好的表徵</b>：依<b>疾病</b>分開（陰性與陽性各成一群）。</li>
+<li><b>好的表徵</b>：<b>醫院</b>混在一起（看不出來自哪家醫院）。</li>
+<li><b>壞的表徵</b>：依<b>醫院</b>分開——模型學到的是醫院特徵，而不是疾病。</li>
+</ul>
+<div class="widget" id="repW">
+<h4>互動：表徵在看疾病，還是在看醫院？</h4>
+<p class="sub">三個<b>示意的</b>二維嵌入。左邊依「疾病」上色，右邊同一群點依「醫院」上色。下方數字是用最簡單的最近中心分類器，從嵌入預測疾病與預測醫院的正確率。</p>
+<div class="btns" id="repBtns"><button type="button" class="on" data-m="0">好的表徵</button><button type="button" data-m="1">捷徑表徵（依醫院分群）</button><button type="button" data-m="2">兩者混雜</button></div>
+<div class="grid2"><svg id="repA" viewBox="0 0 260 200" style="width:100%;height:auto;border:1px solid var(--line);border-radius:8px"></svg><svg id="repB" viewBox="0 0 260 200" style="width:100%;height:auto;border:1px solid var(--line);border-radius:8px"></svg></div>
+<p id="repOut" style="margin:8px 0 0"></p>
+</div>
+<div class="callout"><b class="h">流病的語言</b>「從嵌入可以預測醫院」就是一種警訊：醫院同時和影像特徵（機器、染色）及疾病盛行率（轉診型態）相關時，醫院就是<b>干擾因子</b>。一個實用的檢查：拿模型的嵌入去預測「醫院」或「掃描機」，如果準確率遠高於隨機，就要小心模型可能走捷徑（第 1 週的髖部骨折案例）。</div>
+
+<h3>1.5　基礎模型怎麼建立：四種預訓練訊號</h3>
+<p>第 11 頁：不同的訓練訊號會產生不同的表徵。</p>
+<p><b>(1) 自監督學習</b>（第 12 頁）：核心想法是<mark>從情境預測缺失的資訊</mark>。代表方法有 <b class="t" data-k="mae">MAE</b>（遮罩自編碼器）、BEiT、遮罩影像建模：把影像的大部分圖塊遮住（MAE 遮掉 75%），讓模型重建被遮住的部分——就是影像版的 BERT 遮字猜字。它能在沒有標籤的情況下捕捉結構。</p>
+<figure><img src="img/w6/s12.jpg" alt="自監督學習：遮罩自編碼器" loading="lazy"><figcaption><b>講義第 12 頁</b>　Siamese Masked Autoencoders（Gupta et al., NeurIPS 2023）：兩個影格，一個大量遮罩，由編碼器與解碼器重建目標。</figcaption></figure>
+<p><b>(2) 對比學習</b>（第 13 頁）：<mark>把正樣本拉近、負樣本推遠</mark>（第 1 週也看過）。同一張影像做兩種不同的增強（裁切、變色）就是一對正樣本，其他影像是負樣本。代表框架：<b class="t" data-k="simclr">SimCLR</b>、MoCo、<b class="t" data-k="dino">DINO</b>（自我蒸餾）。遷移到下游任務的表現很強。</p>
+<p><b>(3) 大規模弱監督</b>（第 14 頁）：標籤來源是切片層級的診斷、放射科報告、申報碼。<mark>取捨：規模變大，但標籤品質變差</mark>。這和第 1 週「用 ICD 碼定義疾病」是同一個問題。圖中對比傳統監督學習（每個點都有標籤）與<b class="t" data-k="mil">多實例學習</b>（只知道整「包」是陽性或陰性）。</p>
+<p><b>(4) 多模態對齊</b>（第 15 頁）：把影像對齊到語言或體學資料。影像編碼器與文字（或體學）編碼器各自產生嵌入，訓練讓配對的影像與報告在共享空間中靠近（CLIP 的做法，第 11 週詳談），朝向更有語意的表徵。</p>
+<figure><img src="img/w6/s15.jpg" alt="多模態對齊" loading="lazy"><figcaption><b>講義第 15 頁</b>　超音波影像與文字描述分別編碼，形成影像－文字相似度矩陣（對角線是正確配對）。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>基礎模型＝用自監督、對比、弱監督或多模態對齊在海量影像上預訓練一個（多半是 ViT 的）編碼器，再微調或線性探測到多種任務；好的表徵要依疾病分群而不是依醫院分群。</div>
+<label class="done"><input type="checkbox" data-done="s1">這一節我讀完了</label>
+</div></section>
+
+<section id="s2"><div class="wrap">
+<h2>2　病理基礎模型</h2>
+<h3>2.1　為什麼病理成為擴大規模的實驗場？</h3>
+<p>第 17 頁：數位病理讓「規模」成為可能——十億像素的全切片影像；例行數位化累積了龐大的檔案庫；切片層級的標籤（病理報告的診斷）可以大量取得。圖中示範組織處理流程：切片、固定、包埋、切片機、自動染色、玻片 → 全切片掃描 → 影像檢視與自動分析 → 實驗室資訊系統。<mark>病理因此成為基礎模型的沙盒。</mark></p>
+<h3>2.2　全切片影像是「一袋圖塊」</h3>
+<p>第 18 頁：一張全切片影像 → 數萬個圖塊 → 只有一個標籤（例如「這張切片有癌」）。</p>
+<ul>
+<li>監督只在切片層級。</li>
+<li>訊號很稀疏：數萬個圖塊中可能只有幾十個含有腫瘤。</li>
+<li>難點在<b>彙整</b>：怎麼把數萬個圖塊的資訊合成一個切片層級的判斷。</li>
+</ul>
+<p>這就是<b>多實例學習</b>的框架：一張切片是一個「袋子」，每個圖塊是一個「實例」。標準假設是：只要袋子裡有一個陽性實例，袋子就是陽性；全部陰性，袋子才是陰性。</p>
+<div class="widget" id="milW">
+<h4>互動：三種彙整方式</h4>
+<p class="sub">一張切片切成 16 個圖塊，每格數字是圖塊編碼器給出的「腫瘤分數」（<b>示意</b>）。點圖塊可切換它是否含腫瘤，看看三種彙整方式得到的切片分數。</p>
+<div class="grid2" style="align-items:start"><div id="milGrid"></div><div id="milOut"></div></div>
+</div>
+<h3>2.3　圖塊編碼器＋切片彙整器</h3>
+<p>第 19 頁：兩階段系統——</p>
+<ol>
+<li><b>圖塊編碼器</b>（表徵學習）：把每個圖塊變成一個嵌入。</li>
+<li><b>切片彙整器</b>（任務專屬的彙整）：把所有圖塊嵌入合成一個切片層級的預測，例如癌症偵測、突變預測、存活分析。</li>
+</ol>
+<p>基礎模型的關鍵一步是：<mark>讓圖塊編碼器可以重複使用</mark>。編碼器用大量資料預訓練一次，之後每個新任務只需要訓練一個小小的彙整器。</p>
+<figure><img src="img/w6/s19.jpg" alt="圖塊編碼器與切片彙整器" loading="lazy"><figcaption><b>講義第 19 頁</b>　第 1 階段：擷取圖塊並編碼；第 2 階段：切片彙整器輸出癌症偵測、突變預測、存活模型等任務。（講義註明此圖由 ChatGPT‑5 產生。）</figcaption></figure>
+
+<h3>2.4　為什麼病理的泛化特別難？</h3>
+<p>第 20 頁列出「隱藏的偏移」來源：染色差異、掃描機差異、組織處理差異、各醫院的作業流程。<mark>捷徑風險：模型預測的是「醫院」而不是「疾病」。</mark>圖中示意：三家醫院（染色淺／深／偏紅、不同掃描機）的圖塊在嵌入空間中各自成群，模型在內部醫院的 AUROC 高，在外部醫院就下降。</p>
+<p class="note">這張示意圖由 ChatGPT‑5 產生，圖中的 AUROC 數字（0.92、0.78、0.88）與部分文字有拼寫錯誤，應視為概念示意而非研究數據。</p>
+
+<h3>2.5　三篇論文，一個故事</h3>
+<p>第 21 頁並列三篇論文，各自代表一個重點：</p>
+<ul>
+<li><b>規模帶來強大的遷移能力（診斷、預後）</b>：〈A pathology foundation model for cancer diagnosis and prognosis prediction〉（<i>Nature</i>, 2024）。</li>
+<li><b>「通用」＝任務廣度＋外部驗證</b>：〈Towards a general‑purpose foundation model for computational pathology〉（<i>Nature Medicine</i>, 2024，即 UNI 模型）。</li>
+<li><b>跨模態的通才醫療 AI</b>：〈Foundation models for generalist medical artificial intelligence〉（<i>Nature</i>, 2023，觀點文章）。</li>
+</ul>
+<p class="mini">補充：前兩篇分別來自哈佛的 Kun‑Hsing Yu 團隊（CHIEF 模型）與 Faisal Mahmood 團隊（UNI）；第三篇由 Moor、Leskovec、Topol、Rajpurkar 等人撰寫，提出能處理多種醫療模態、以自然語言互動的「通才醫療 AI」願景。</p>
+
+<h3>2.6　怎麼讀一篇「基礎模型」論文？</h3>
+<p>第 22 頁給了一份檢核清單——<mark>「通用」是一個需要實證的主張</mark>：</p>
+<div class="widget" id="chkW">
+<h4>互動：基礎模型論文檢核表</h4>
+<p class="sub">讀論文時逐項勾選。全部勾完，才有資格相信「通用」兩個字。（勾選紀錄不會儲存。）</p>
+<div id="chkList"></div>
+<p id="chkOut" style="margin:6px 0 0"></p>
+</div>
+<div class="key"><strong>本節一句話</strong>全切片影像是「一袋圖塊、一個標籤」的多實例學習問題；基礎模型讓圖塊編碼器可重複使用、每個任務只訓練彙整器。但染色、掃描機、處理流程都會造成隱藏偏移，「通用」必須以任務廣度與外部驗證來證明。</div>
+<label class="done"><input type="checkbox" data-done="s2">這一節我讀完了</label>
+</div></section>
+
+<section id="s3"><div class="wrap">
+<h2>3　模型可解釋性</h2>
+<h3>3.1　為什麼需要可解釋性？</h3>
+<p>第 24 頁的定義：<b class="t" data-k="interpret">可解釋性</b>是<mark>幫助人類理解模型用了什麼來做預測的方法</mark>。它存在的理由有兩個：除錯與發現失敗，以及溝通與建立信任。講義特別強調：<b>它不是因果的證明。</b></p>
+<figure><img src="img/w6/s24.jpg" alt="Grad-CAM 熱圖" loading="lazy"><figcaption><b>講義第 24 頁</b>　腦部 MRI、Grad‑CAM 熱圖、疊加後的影像。</figcaption></figure>
+<h3>3.2　歸因方法：能說明什麼、不能說明什麼</h3>
+<p>第 25 頁列出常見的<b class="t" data-k="attribution">歸因方法</b>：</p>
+<ul>
+<li><b>顯著圖／<b class="t" data-k="gradcam">Grad‑CAM</b></b>：計算預測分數對最後一層卷積特徵圖的梯度，取平均得到每個特徵圖的權重，加權相加再經 ReLU，得到一張熱圖。公式是 \(\alpha_k^c=\frac{1}{Z}\sum_i\sum_j\frac{\partial y^c}{\partial A_{ij}^k}\)，\(L^c=\text{ReLU}\big(\sum_k\alpha_k^cA^k\big)\)。</li>
+<li><b>注意力圖</b>：直接顯示 Transformer 或注意力彙整器的權重。</li>
+<li><b>遮擋測試</b>：把影像的一塊遮住，看預測改變多少。</li>
+</ul>
+<div class="callout"><b class="h">講義刻意獨立出來的那一句</b>這些方法量測的是<b>預測的敏感度</b>，不是<b>生物學上的推理</b>。熱圖亮的地方，代表「改變這裡會讓預測改變」，不代表模型「理解」了病理機轉；它也可能亮在影像角落的醫院標記上。講義引用的 Draelos &amp; Carin（2020）甚至指出 Grad‑CAM 有時會標示模型其實沒有使用的區域，建議改用 HiResCAM 以得到更忠實的解釋。</div>
+<figure><img src="img/w6/s25.jpg" alt="Grad-CAM 計算流程" loading="lazy"><figcaption><b>講義第 25 頁</b>　輸入影像 → CNN → 最後的特徵圖 Aᵏ；對特徵圖算梯度、全域平均得到權重 αₖ，加權組合後經 ReLU 得到 Grad‑CAM 熱圖。</figcaption></figure>
+<h3>3.3　範例：病理中的注意力多實例學習（CLAM）</h3>
+<p>第 26 頁（Lu et al., <i>Nature Biomedical Engineering</i> 2021）：<b class="t" data-k="clam">CLAM</b>（以分群約束的注意力多實例學習）。</p>
+<ul>
+<li>用注意力機制給每個圖塊一個權重，加權彙整成切片的預測。</li>
+<li>能找出有鑑別力的區域：高注意力的圖塊通常對應腫瘤。</li>
+<li>做到<b>弱監督的定位</b>：只用切片層級的標籤訓練，卻能畫出腫瘤大致的位置（右邊的熱圖）。</li>
+<li>額外的「實例層級分群」損失，鼓勵高注意力與低注意力的圖塊在嵌入上分得開。</li>
+</ul>
+<p>但講義提醒：<mark>注意力 ≠ 因果</mark>。</p>
+<figure><img src="img/w6/s26.jpg" alt="CLAM" loading="lazy"><figcaption><b>講義第 26 頁</b>　左：注意力評分與實例層級分群；右：腎細胞癌（ccRCC）切片的注意力熱圖與高注意力圖塊。</figcaption></figure>
+<h3>3.4　以檢索為基礎的可解釋性</h3>
+<p>第 27 頁（Alfasly et al., <i>Scientific Reports</i> 2025）：用學到的嵌入做<b>零樣本的全切片影像檢索</b>——把新切片的嵌入和資料庫中的切片比對，找出最相似的已知病例給病理醫師參考。流程是：依顏色與空間分群挑出代表性圖塊（mosaic）→ 用基礎模型（如 UNI、Virchow、GigaPath、DenseNet）擷取嵌入 → 轉成條碼 → 與資料庫比對。檢索提供了「案例證據」，像是在說「這張切片很像這幾個已確診的病例」。但：<mark>相似 ≠ 診斷</mark>。</p>
+<div class="key"><strong>本節一句話</strong>Grad‑CAM、注意力、遮擋與檢索幫助我們除錯與溝通，但它們顯示的是「預測對哪裡敏感」或「和誰相似」，不是因果，也不是診斷。</div>
+<label class="done"><input type="checkbox" data-done="s3">這一節我讀完了</label>
+</div></section>
+
+<section id="s4"><div class="wrap">
+<h2>4　模型的泛化能力</h2>
+<h3>4.1　為什麼模型離開實驗室就失靈？</h3>
+<p>第 29 頁：<mark>分布偏移是常態，不是例外。</mark>常見的偏移：</p>
+<table class="stack"><thead><tr><th>偏移類型</th><th>例子</th></tr></thead><tbody>
+<tr><td><b>醫院／掃描機／流程</b></td><td>同一塊組織在 Leica、Hamamatsu、Philips 等不同掃描機下顏色與清晰度不同（第 29 頁下方）</td></tr>
+<tr><td><b>時間</b></td><td>CT 技術從 1975 年到今日的進步（第 29 頁上方）；新的診斷標準、新的治療</td></tr>
+<tr><td><b>族群</b></td><td>訓練資料來自某一族群，應用到年齡、種族、共病不同的族群</td></tr>
+<tr><td><b>標籤與盛行率</b></td><td>不同醫院對同一疾病的定義或盛行率不同（篩檢族群 vs. 轉診醫學中心）</td></tr>
+</tbody></table>
+<p>而<b>捷徑學習會放大偏移</b>：模型越依賴醫院特有的線索，換醫院時崩潰得越嚴重。</p>
+<figure><img src="img/w6/s29.jpg" alt="分布偏移" loading="lazy"><figcaption><b>講義第 29 頁</b>　上：CT 掃描技術的演進；下：同一組織在五種掃描機下的外觀（SCORPION 研究）。</figcaption></figure>
+<div class="widget" id="prevW">
+<h4>互動：盛行率偏移如何改變 PPV</h4>
+<p class="sub">即使模型的敏感度與特異度完全不變，只要盛行率改變，陽性預測值（PPV）就會大幅改變——這是「標籤與盛行率偏移」最直接的例子。</p>
+<div class="grid2">
+<label class="mini">敏感度＝<b id="pvSe">0.90</b><input type="range" id="pvSeR" min="0.5" max="0.99" step="0.01" value="0.9"></label>
+<label class="mini">特異度＝<b id="pvSp">0.90</b><input type="range" id="pvSpR" min="0.5" max="0.99" step="0.01" value="0.9"></label>
+</div>
+<div id="pvOut"></div>
+</div>
+<h3>4.2　穩健的評估需要什麼？</h3>
+<p>第 30 頁：</p>
+<ul>
+<li><b>外部醫院保留</b>：整家醫院的資料完全不參與訓練，只用來測試。</li>
+<li><b>時間切分</b>：用較早的資料訓練、較晚的資料測試。</li>
+<li><b>次族群表現</b>：分別報告不同年齡、性別、種族、醫院的表現。</li>
+<li><b>偏移下的校準</b>：換到新環境時，預測機率是否仍然可信。</li>
+</ul>
+<p>講義的口號：<mark>壓力測試 ＞ 平均 AUROC</mark>。右側的金字塔由弱到強：多醫院合併驗證 → 保留外部醫院的評估 → 前瞻性＋時間驗證（最強）。</p>
+<figure><img src="img/w6/s30.jpg" alt="驗證強度的階層" loading="lazy"><figcaption><b>講義第 30 頁</b>　驗證模式的證據強度階層。</figcaption></figure>
+<div class="callout"><b class="h">和流病證據等級的對照</b>這個金字塔和流病的研究設計證據等級非常像：內部驗證像是「同一個樣本裡的分析」，外部驗證像是「在另一個族群複製」，前瞻性驗證則接近「實際部署後的追蹤研究」。TRIPOD＋AI 報告指引也要求清楚說明驗證的類型。</div>
+<h3>4.3　聯邦學習</h3>
+<p>第 31 頁（Kairouz et al., 2021 的綜述）：</p>
+<ul>
+<li><b>動機</b>：不分享原始資料就能跨醫院協作訓練；有效資料量更大、隱私得到保護。</li>
+<li><b>挑戰</b>：通訊成本與模型同步；資料異質性（不同掃描機、流程）。</li>
+<li><b>可能的影響</b>：提升模型的泛化能力；符合法規（美國 HIPAA、歐盟 GDPR）。</li>
+<li><b>流程四步</b>（右側圖）：① 中央伺服器選一個統計模型；② 把初始模型傳給各節點；③ 各節點用自己的資料在本地訓練；④ 中央伺服器彙整各節點的結果，產生一個全域模型，過程中不存取任何資料。</li>
+</ul>
+<p><b>實例</b>（第 32 頁，Pati et al., <i>Nature Communications</i> 2022）：</p>
+<ul>
+<li>醫學影像中最大的聯邦學習研究：<b>71 個醫院、六大洲</b>。</li>
+<li>6,314 個病例，是最大的膠質母細胞瘤資料集。</li>
+<li>沒有分享資料，訓練出保護隱私的模型。</li>
+<li><b>主要結果</b>：可手術切除的腫瘤區域分割提升 33%；完整腫瘤分割提升 23%（相較於初始的公開模型）。</li>
+<li>在本地醫院資料（1,043 例）與樣本外資料（518 例）上驗證。</li>
+<li><b>影響</b>：更多樣、更可泛化的模型；公開釋出共識模型；成為多醫院 AI 訓練的新標準。</li>
+</ul>
+<figure><img src="img/w6/s32.jpg" alt="聯邦學習的膠質母細胞瘤研究" loading="lazy"><figcaption><b>講義第 32 頁</b>　左上：參與醫院的世界地圖；下：各腫瘤子區域的 Dice 分布；右：各醫院的病例數。</figcaption></figure>
+<h3>4.4　「通才 AI」真正的門檻</h3>
+<p>第 33 頁：一個通才模型必須——</p>
+<ul>
+<li>在不同醫院間<b>穩定</b>；</li>
+<li>在偏移下仍然<b>校準</b>；</li>
+<li>對失敗<b>透明</b>；</li>
+<li>持續<b>監測</b>。</li>
+</ul>
+<p>結論：<mark>表徵品質 ≠ 臨床安全。</mark>講義引用的三篇文獻都在講同一件事：</p>
+<ul>
+<li>Recht et al.（ICML 2019）：依原流程重新收集的 ImageNet 測試集，各模型的準確率都明顯下降——即使「看起來一樣」的新資料也會造成落差。</li>
+<li>Finlayson et al.（<i>NEJM</i> 2021）：臨床 AI 中的資料集偏移（例如病歷系統更換、編碼改變、族群改變）及因應方式。</li>
+<li>Wynants et al.（<i>BMJ</i> 2020）：COVID‑19 預測模型的系統性回顧，發現絕大多數模型有高偏誤風險、缺乏外部驗證。</li>
+</ul>
+<figure><img src="img/w6/s33.jpg" alt="可持續臨床 AI 的支柱" loading="lazy"><figcaption><b>講義第 33 頁</b>　四根支柱：穩健性、校準、監測、工作流程整合，底部是持續回饋的臨床 AI 生命週期。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>分布偏移是常態；穩健評估要用外部醫院、時間切分、次族群與偏移下的校準，而不是只看平均 AUROC。聯邦學習能擴大資料多樣性，但通才模型仍必須穩定、校準、透明並持續監測。</div>
+<label class="done"><input type="checkbox" data-done="s4">這一節我讀完了</label>
+</div></section>
+
+<section id="s5"><div class="wrap">
+<h2>重點回顧：翻開卡片考考自己</h2>
+<div class="recap">
+<button class="flip" type="button"><div class="in"><div class="f"><b>影像組學 vs. 基礎模型？</b><span>點我翻面</span></div><div class="b">影像組學：分割 → 人工特徵（GLCM、Haralick、形狀）→ 傳統 ML。基礎模型：大規模預訓練 ViT → 微調或線性探測 → 多任務。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>ViT 的好處與代價？</b><span>點我翻面</span></div><div class="b">好處：全域情境、彈性尺度、與模態無關的介面。代價：需要大量資料、運算量大、對偏移敏感。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>好的表徵長什麼樣？</b><span>點我翻面</span></div><div class="b">依疾病分群、醫院混在一起；若依醫院分群，模型可能在走捷徑。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>四種預訓練訊號？</b><span>點我翻面</span></div><div class="b">自監督（MAE 遮罩重建）、對比（SimCLR、MoCo、DINO）、弱監督（切片診斷、報告、申報碼）、多模態對齊（影像↔文字／體學）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>多實例學習的框架？</b><span>點我翻面</span></div><div class="b">一張切片＝一袋圖塊、一個標籤；有一個陽性圖塊袋子就是陽性。難點在彙整（平均、最大、注意力）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>病理泛化難在哪？</b><span>點我翻面</span></div><div class="b">染色、掃描機、組織處理、醫院流程造成隱藏偏移；模型可能預測醫院而不是疾病。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>讀基礎模型論文的四項檢核？</b><span>點我翻面</span></div><div class="b">資料規模與多樣性、預訓練目標、遷移方式、外部驗證設計。「通用」是實證主張。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>Grad‑CAM 等歸因方法測量什麼？</b><span>點我翻面</span></div><div class="b">預測的敏感度，不是生物學推理；注意力 ≠ 因果，相似 ≠ 診斷。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>穩健評估四要素？</b><span>點我翻面</span></div><div class="b">外部醫院保留、時間切分、次族群表現、偏移下的校準。壓力測試 ＞ 平均 AUROC。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>膠質母細胞瘤聯邦學習研究？</b><span>點我翻面</span></div><div class="b">71 家醫院、六大洲、6,314 例；不分享資料；可手術區域分割 +33%、完整腫瘤 +23%。</div></div></button>
+</div>
+<label class="done"><input type="checkbox" data-done="s5">重點回顧完成</label>
+</div></section>
+
+<section id="s6"><div class="wrap">
+<h2>名詞表</h2>
+<p>本週出現的名詞，依出現順序排列。可輸入中文或英文搜尋。</p>
+<input class="gs" id="gs" type="search" placeholder="搜尋名詞，例如：ViT、多實例、Grad-CAM" aria-label="搜尋名詞">
+<div class="gl" id="gl"></div>
+</div></section>
+
+<section id="s7"><div class="wrap">
+<h2>自我測驗：15 題選擇題</h2>
+<p>每題選一個答案，選完會立刻顯示對錯與解析。</p>
+<div id="quiz"></div>
+<div class="score"><span id="sc">已作答 0／15　答對 0 題</span><button type="button" id="reset">重新作答</button></div>
+</div></section>
+<footer><div class="wrap">本週依哈佛 AIM 2 第 6 講投影片（Grey Kuling）改寫；標示「補充」的段落為依原始論文或通用知識補充的內容；互動工具中的數值為教學示意。投影片截圖版權屬原作者，僅供個人學習。</div></footer>

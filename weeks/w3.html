@@ -1,0 +1,380 @@
+<header class="hero">
+  <div class="wrap">
+    <small>Harvard BMIF 203 / BMI 702 · AIM 2：醫學人工智慧 II · 2026 春季 · 第 3 週（講者：Marinka Zitnik）</small>
+    <h1>第 3 週　模型怎麼「寫」出答案：文字生成、思維鏈與擴散模型</h1>
+    <p>原講義主題：自然語言生成、檢索增強生成（RAG）、思維鏈（CoT）提示、擴散生成模型入門。上週我們知道 GPT 一次預測一個詞元；這週要看「怎麼從機率挑出詞」會如何改變答案、怎麼引導模型一步步推理，以及同樣的「生成」思維如何延伸到影像、分子與蛋白質。</p>
+    <nav class="map" style="--n:5" aria-label="本章路線圖">
+      <a class="stop" href="#s1"><i>1</i><b>解碼策略</b><span>貪婪、束搜尋、取樣</span></a>
+      <a class="stop" href="#s2"><i>2</i><b>思維鏈</b><span>提示與 CoT 解碼</span></a>
+      <a class="stop" href="#s3"><i>3</i><b>擴散模型</b><span>從雜訊生成影像</span></a>
+      <a class="stop" href="#s4"><i>4</i><b>多模態與分子生成</b><span>Flamingo、PocketGen</span></a>
+      <a class="stop" href="#s5"><i>5</i><b>檢索增強生成</b><span>RAG（補充）</span></a>
+    </nav>
+  </div>
+</header>
+
+<section id="s0"><div class="wrap">
+<h2>本章導讀</h2>
+<p class="lead">這一週的核心問題是：<mark>模型已經給了「下一個詞的機率分布」，接下來要怎麼把它變成一段文字？</mark>答案比想像中重要——同一個模型，用不同的解碼方式，可以從答錯變答對，也可以從可靠變成胡說八道。</p>
+<h3>本週課程事項（講義第 2–3 頁）</h3>
+<p>下次上課前完成第 4 週閱讀測驗與 GitHub 提交檢查；週末前交專題計畫書。聚焦實作課共六場：醫學 NLP 入門、醫學生成式 AI、電子病歷的多模態學習、醫學影像分析、大型語言模型的監督式微調與強化學習、以多模態大型語言模型生成放射科報告。</p>
+<h3>讀完這一章，你應該能夠……</h3>
+<ol>
+<li>說明自迴歸生成的流程：logits → softmax → 解碼演算法選詞。</li>
+<li>比較貪婪解碼、窮舉搜尋、束搜尋、top‑k、top‑p、溫度的原理、優缺點與適用情境。</li>
+<li>解釋「解碼不等於從模型取樣」，以及解碼方式如何影響幻覺。</li>
+<li>說明思維鏈提示的動機、做法與實驗結果，以及「不用提示的思維鏈解碼」如何挑出推理路徑。</li>
+<li>用白話解釋擴散模型：加雜訊容易、去雜訊可以學，再從純雜訊一步步生成。</li>
+<li>描述影像轉文字的多模態模型（Flamingo）與分子／蛋白質口袋生成（PocketGen）的基本架構。</li>
+<li>說明檢索增強生成的流程與它在醫療中的價值和限制（講義未展開，本頁補充）。</li>
+</ol>
+<div class="callout"><b class="h">關於講義範圍</b>講義大綱列了四部分：自然語言生成、提示與思維鏈、擴散生成模型、檢索增強生成（RAG）。但 PDF 在第 75 頁回到大綱後就結束了，RAG 沒有對應的投影片（可能在課堂上口頭講述或延到後面的講次）。本頁第 5 節依原始論文與通用知識補上 RAG，並明確標示為補充內容。</div>
+<label class="done"><input type="checkbox" data-done="s0">這一節我讀完了</label>
+</div></section>
+
+<section id="s1"><div class="wrap">
+<h2>1　自然語言生成：從機率到文字</h2>
+<p class="lead"><b class="t" data-k="nlg">自然語言生成</b>的關鍵一步，叫做<b class="t" data-k="decoding">解碼</b>。模型只負責給出機率；解碼演算法決定實際說出哪一個詞。</p>
+
+<h3>1.1　複習：編碼器－解碼器與自迴歸生成</h3>
+<p>第 5 頁以翻譯為例：法文「il a m'entarté」（他用派砸我）先經過<b>編碼器</b>產生來源句子的編碼；<b>解碼器</b>則是一個語言模型，在這個編碼的條件下一個詞一個詞地產生英文「he hit me with a pie」。圖中粉紅虛線表示測試時的行為：<mark>上一步輸出的詞，會被餵回去當下一步的輸入</mark>。</p>
+<figure><img src="img/w3/s5.jpg" alt="編碼器－解碼器翻譯示意" loading="lazy"><figcaption><b>講義第 5 頁</b>　左：編碼器讀入來源句子；右：解碼器在每一步取 argmax（最大機率的詞）並把它送到下一步。</figcaption></figure>
+<p>第 6 頁把大型語言模型的生成歸納成四點：</p>
+<ul>
+<li>大型語言模型以<b class="t" data-k="autoreg">自迴歸</b>方式生成：每一個新詞元都以先前產生的所有詞元為條件。</li>
+<li>整段序列的聯合機率，用連鎖律拆成每個詞元的條件機率相乘（第 1 週 3.3 節）。</li>
+<li>每一步模型輸出 <b class="t" data-k="logits">logits</b>，再經 softmax 轉成機率分布。</li>
+<li>推論時，由<b>解碼策略</b>把機率分布轉成實際的詞元序列。</li>
+</ul>
+<h3>1.2　解碼的三個式子</h3>
+<p>第 7 頁把每一步拆成三個式子，請記住這個分工：</p>
+<div class="eq">$$S=f(\{y_{&lt;t}\})\in\mathbb{R}^{V}\qquad\text{（模型 }f\text{：對詞彙表每個詞算一個分數）}$$
+$$P(y_t=w\mid\{y_{&lt;t}\})=\frac{\exp(S_w)}{\sum_{w'\in V}\exp(S_{w'})}\qquad\text{（softmax：分數變機率）}$$
+$$\hat{y}_t=g\big(P(y_t\mid\{y_{&lt;t}\})\big)\qquad\text{（解碼演算法 }g\text{：從分布挑一個詞）}$$</div>
+<p>\(f\) 是你的模型，\(g\) 是你的解碼演算法。第 8 頁強調：<mark>模型定義機率分布，但解碼決定這些機率如何變成文字</mark>——解碼策略會強烈影響流暢度、多樣性、重複程度與事實一致性。確定性的解碼偏好高機率，隨機性的解碼則引入受控的隨機性；溫度、top‑k、top‑p、束寬這些<b class="t" data-k="hyper">超參數</b>讓我們能精細控制生成行為。</p>
+
+<h3>1.3　貪婪解碼：每一步都挑最大的</h3>
+<p><b class="t" data-k="greedy">貪婪解碼</b>（第 9–11 頁）在每一步選擇機率最高的詞元（argmax）。優點：計算快、完全確定（同樣輸入永遠同樣輸出）。缺點：</p>
+<ul>
+<li><b>短視</b>：不考慮當下選擇對未來的影響，可能錯過整體最佳的序列。</li>
+<li>常產生重複或空泛的輸出。</li>
+<li>無法跳出局部的機率高點。</li>
+<li>偏向立即機率高的較短序列。</li>
+<li>對長篇或開放式生成任務常表現不佳。</li>
+</ul>
+<p>第 12 頁的例子最直觀：要翻譯「He hit the jackpot—then realized it was Monopoly money.（他中了大獎，才發現是大富翁遊戲的假鈔）」。貪婪解碼產生 he → he hit → he hit <span style="color:var(--bad)">a</span>……一旦選了「a」，就<mark>沒有回頭的機會</mark>了。</p>
+<h3>1.4　窮舉搜尋：理想但做不到</h3>
+<p>第 13 頁：理想上我們要找一個長度 T 的輸出 y，使整句的條件機率最大：</p>
+$$P(y\mid x)=\prod_{t=1}^{T}P(y_t\mid y_1,\dots,y_{t-1},x)$$
+<p>窮舉所有可能的序列，代表在第 t 步要追蹤 \(V^t\) 種部分翻譯（V 是詞彙量）。複雜度 \(O(V^T)\)：詞彙量 5 萬、長度 20，就是 5 萬的 20 次方，<b>完全不可能</b>。</p>
+<h3>1.5　束搜尋：保留前 k 名</h3>
+<p><b class="t" data-k="beam">束搜尋</b>（第 14–15 頁）的核心想法：在解碼的每一步，只保留機率最高的 k 個部分序列（稱為「假說」），k 就是束寬（在神經機器翻譯中通常約 5–10）。每一步把所有假說都往下展開一個詞，用<b>累積的對數機率</b>評分，只留前 k 名繼續展開。</p>
+<ul>
+<li>束寬越大，搜尋品質越好，但計算越多。</li>
+<li>除非搭配取樣，束搜尋仍是確定性的。</li>
+<li>通常需要<b class="t" data-k="lennorm">長度正規化</b>，避免偏向短句（每多一個詞就多乘一個小於 1 的機率，長句的總分天生較低）。</li>
+<li>適合翻譯這類結構化任務。</li>
+</ul>
+<div class="widget" id="beamW">
+<h4>互動：貪婪解碼 vs. 束搜尋（k＝2）</h4>
+<p class="sub">一棵兩步的機率樹（<b>示意數值</b>）。看看貪婪解碼第一步選了最大的詞，最後整句的機率是否真的最大。</p>
+<div class="btns" id="beamBtns"><button type="button" class="on" data-m="g">貪婪解碼</button><button type="button" data-m="b">束搜尋 k＝2</button></div>
+<svg id="beamSvg" viewBox="0 0 600 260" style="width:100%;height:auto;display:block" role="img" aria-label="解碼樹"></svg>
+<p id="beamOut" style="margin:6px 0 0"></p>
+</div>
+<figure><img src="img/w3/s14.jpg" alt="束搜尋示意樹" loading="lazy"><figcaption><b>講義第 14 頁</b>　束搜尋的展開樹，顏色代表累積分數（綠高紅低）；每一層只有分數最高的幾個節點會繼續展開。</figcaption></figure>
+
+<h3>1.6　取樣：top‑k、top‑p 與溫度</h3>
+<p>確定性的方法容易無聊、重複；需要創意或自然對話時，改用<b>隨機取樣</b>，但要控制隨機的程度。</p>
+<p><b><b class="t" data-k="topk">Top‑k 取樣</b></b>（第 16 頁）：只保留機率最高的 k 個候選，在這 k 個中依比例抽一個。k 越大越多樣，但可能引入雜訊。常用於創意寫作。</p>
+<p><b><b class="t" data-k="topp">Top‑p（核）取樣</b></b>（第 17 頁）：選出「累積機率剛好超過 p」的最小詞集合，再在其中抽樣。候選集合的大小會隨模型的信心自動調整：模型很有把握時，可能只剩 1–2 個詞；模型不確定時，會保留很多詞。這避免了 top‑k 固定大小的缺點，能動態平衡多樣性與連貫性。</p>
+<div class="pair">
+<figure><img src="img/w3/s16.jpg" alt="Top-k 截斷" loading="lazy"><figcaption><b>講義第 16 頁</b>　深藍為保留的前 k 名，淺色為被丟棄的。</figcaption></figure>
+<figure><img src="img/w3/s17.jpg" alt="Top-p 選擇" loading="lazy"><figcaption><b>講義第 17 頁</b>　累積機率曲線越過虛線 p 時停止。</figcaption></figure>
+</div>
+<p><b><b class="t" data-k="temperature">溫度</b></b>（第 18 頁）：在 softmax 之前把 logits 除以溫度 T：\(P(w)=\exp(S_w/T)/\sum\exp(S_{w'}/T)\)。</p>
+<ul>
+<li>T &lt; 1（低溫）：機率集中在高可能性的詞元，輸出保守、精確、可預測——適合研究與說明。</li>
+<li>T &gt; 1（高溫）：分布變平，多樣性增加，也更不可預測——適合腦力激盪與說故事。</li>
+<li>T → 0 就等於貪婪解碼。</li>
+</ul>
+<p>講義的例子：三個候選詞原本是 80%、10%、10%，溫度 0.5 時變成約 97%、1.5%、1.5%，溫度 2.0 時變成約 59%、21%、21%。注意這個縮放是「非線性」的，因為它作用在原始分數上，而不是直接作用在機率上。</p>
+
+<div class="widget" id="decW">
+<h4>互動：解碼遊樂場</h4>
+<p class="sub">提示：「病人主訴胸痛，心電圖 ST 段上升，最可能的診斷是 ___」。下表是<b>示意的</b>下一個詞元 logits。調整溫度、top‑k、top‑p，看看最後真正會被抽樣的分布長什麼樣子。</p>
+<div class="grid2">
+<label class="mini">溫度 T＝<b id="dT">1.0</b><input type="range" id="dTr" min="0.1" max="2.5" step="0.1" value="1"></label>
+<label class="mini">top‑k＝<b id="dK">7</b>（7＝不限制）<input type="range" id="dKr" min="1" max="7" step="1" value="7"></label>
+<label class="mini">top‑p＝<b id="dP">1.00</b>（1＝不限制）<input type="range" id="dPr" min="0.3" max="1" step="0.05" value="1"></label>
+<div class="btns" style="align-items:center"><button type="button" id="dS">抽樣 20 次</button></div>
+</div>
+<div id="dBars"></div>
+<p id="dOut" class="mini" style="margin:8px 0 0"></p>
+</div>
+
+<h3>1.7　實務建議</h3>
+<p>第 19 頁：最佳的解碼設定取決於任務，需要實際調整；不同策略也可以組合（例如在束中取樣）。</p>
+<ul>
+<li>需要精確與結構的任務（翻譯、結構化報告）→ 束搜尋。</li>
+<li>創意或對話任務 → 取樣類方法。</li>
+<li>短而確定的輸出（例如選擇題答案、分類標籤）→ 貪婪解碼。</li>
+<li>束寬越大，搜尋越好，但執行時間越長。</li>
+<li>top‑k、top‑p 越大，多樣性越高、可預測性越低。</li>
+<li>溫度在所有策略上全域地控制隨機程度。</li>
+<li>這些超參數之間有非線性的交互作用，必須一起調整。</li>
+</ul>
+<div class="callout"><b class="h">醫療情境的意思</b>用大型語言模型抽取病歷資訊、回答選擇題或做評分時，通常把溫度設為 0 或很低，讓結果可重現；如果研究報告沒寫解碼設定，別人就無法重現你的結果。這和流病研究報告「模型設定、共變項選擇」是同一種透明度要求。</div>
+
+<h3>1.8　解碼是近似推論，也會影響幻覺</h3>
+<p>第 20 頁提出一個重要觀點：<mark>解碼 ≠ 從模型取樣</mark>。</p>
+<ul>
+<li>語言模型定義了一個序列分布 \(p(x)\)，但解碼並不是直接從它抽樣。</li>
+<li>貪婪解碼與束搜尋是在近似 <b class="t" data-k="map">最大後驗推論</b>：挑出最可能的那一條序列，把整個分布「壓縮」成單一個峰。</li>
+<li>top‑k 與 top‑p 取樣會截斷並重新正規化 \(p(x)\)，因此實際上是從另一個隱含的分布 \(q(x)\neq p(x)\) 抽樣。</li>
+</ul>
+<p>第 21 頁接著談<b class="t" data-k="halluc">幻覺</b>：</p>
+<ul>
+<li>解碼策略會透過截斷、重新正規化或確定性選擇扭曲模型學到的分布，引入原始分布中沒有的系統性偏誤：top‑k／top‑p 不成比例地壓抑低機率詞元，讓輸出偏向主要模式；貪婪與束搜尋則把分布收縮成單一假說。</li>
+<li>解碼會改變幻覺的頻率與類型：<b>束搜尋可能加劇幻覺</b>，因為它會強化「內部一致但錯誤」的序列；<b>取樣方法</b>可以減少系統性的幻覺，但會增加變異與不一致。</li>
+</ul>
+<div class="key"><strong>本節一句話</strong>模型 f 給分數、softmax 給機率、解碼 g 選詞。貪婪快但短視；束搜尋保留前 k 名、適合結構化任務；top‑k、top‑p、溫度控制隨機程度。解碼不是中立的：它會改變輸出的分布，也會改變幻覺的樣子。</div>
+<label class="done"><input type="checkbox" data-done="s1">這一節我讀完了</label>
+</div></section>
+
+<section id="s2"><div class="wrap">
+<h2>2　提示與思維鏈推理</h2>
+<p class="lead">把模型變大，不一定就會推理。這一節介紹「思維鏈」：讓模型先寫出中間步驟再回答，以及 2024 年一個有趣的發現——其實不用提示，只改解碼方式也能挖出推理。</p>
+<h3>2.1　動機</h3>
+<p>第 23 頁：單純把大型語言模型放大，並不足以在醫學與科學推理任務上達到高表現。原本有兩條路：</p>
+<ul>
+<li><b>微調</b>：要建立大量高品質的資料，成本很高。</li>
+<li><b class="t" data-k="fewshot">少樣本提示</b>：在需要推理的任務上效果差，而且模型變大也不太會改善。</li>
+</ul>
+<p><b class="t" data-k="cot">思維鏈提示</b>結合了兩者的想法：<mark>產生一串以自然語言寫成的中間推理步驟，最後導出答案</mark>。</p>
+<h3>2.2　思維鏈提示長什麼樣？</h3>
+<p>第 24 頁（Wei et al., NeurIPS 2022）的經典例子。提示中先給一個示範題：「Roger 有 5 顆網球，又買了 2 罐，每罐 3 顆，他現在有幾顆？」</p>
+<ul>
+<li><b>標準提示</b>：示範答案只寫「答案是 11」。模型面對新題目（餐廳有 23 顆蘋果，用掉 20 顆做午餐，又買了 6 顆，還有幾顆？）回答「27」——<b style="color:var(--bad)">錯</b>。</li>
+<li><b>思維鏈提示</b>：示範答案寫出步驟「Roger 一開始有 5 顆，2 罐各 3 顆是 6 顆，5＋6＝11，答案是 11」。模型面對新題目也照著寫：「原本 23 顆，用掉 20 顆剩 3 顆，又買 6 顆，3＋6＝9，答案是 9」——<b style="color:var(--ok)">對</b>。</li>
+</ul>
+<figure><img src="img/w3/s24.jpg" alt="標準提示與思維鏈提示比較" loading="lazy"><figcaption><b>講義第 24 頁</b>　藍底與綠底的文字是思維鏈推理步驟。</figcaption></figure>
+<p>第 25 頁列出思維鏈的四個優點：</p>
+<ul>
+<li><b>分解</b>：把複雜問題拆成可處理的步驟，每一步都能專注計算。</li>
+<li><b>可解釋</b>：可以看到模型怎麼得到答案、追蹤推理路徑。</li>
+<li><b>通用</b>：適用於醫學、生物等許多領域。</li>
+<li><b>容易實作</b>：只要在少樣本提示中放入示範推理的範例，就能在大型預訓練模型中啟動。</li>
+</ul>
+<div class="supp"><strong>補充：少樣本提示與情境內學習</strong>「少樣本提示」是在提示中放幾個「題目＋答案」的範例，模型不需要更新任何參數，就能照範例的格式處理新題目，這種能力稱為<b class="t" data-k="icl">情境內學習</b>。思維鏈提示就是把範例中的答案換成「有步驟的答案」。另一個常見變形是 Kojima 等人（2022）的「零樣本思維鏈」：不給範例，只在問題後面加一句「Let's think step by step（讓我們一步一步想）」，也能明顯提升推理表現。</div>
+<div class="callout"><b class="h">可解釋性的提醒</b>思維鏈寫出來的步驟「看起來」像推理過程，但後續研究發現，模型寫出的理由不一定忠實反映它內部實際的計算（理由可能是事後合理化）。在醫療情境中，不要把漂亮的推理文字直接當作模型可信的證據，第 7 週的可解釋性會再討論。</div>
+
+<h3>2.3　算術推理實驗</h3>
+<p><b>設定</b>（第 26 頁）：基準測試包括 <b class="t" data-k="gsm8k">GSM8K</b>、SVAMP、ASDiv、AQuA、MAWPS 等各種數學應用題；比較標準少樣本提示與思維鏈提示；測試的模型包括 GPT‑3、LaMDA、PaLM、UL2 20B、Codex，參數從 3.5 億到 5,400 億。</p>
+<p><b>結果</b>（第 27 頁）：</p>
+<ul>
+<li><b>規模很重要</b>：思維鏈提示的效果隨模型變大而增加。從圖中可以看到，小模型用思維鏈幾乎沒有幫助，甚至更差，要到很大的模型才明顯拉開差距（原論文稱這是隨規模「湧現」的能力，大約在 1,000 億參數等級才明顯）。</li>
+<li><b>越難的題目，幫助越大</b>：思維鏈對複雜算術題的提升最多，特別是 GPT 與 PaLM 這類大模型。</li>
+<li><b>超越先前最佳表現</b>：使用思維鏈提示後，GPT‑3 175B 與 PaLM 540B 在數個困難基準上超越了先前的最佳成績（橘色虛線是先前以監督式訓練得到的最佳值）。</li>
+</ul>
+<figure><img src="img/w3/s27.jpg" alt="思維鏈提示在算術推理的結果" loading="lazy"><figcaption><b>講義第 27 頁</b>　縱軸為解題率，橫軸為模型參數量（十億）。灰線為標準提示、藍線為思維鏈提示。</figcaption></figure>
+<p><b>穩健性</b>（第 28 頁）：換三位不同的標註者寫思維鏈範例、請標註者 A 用更精簡的風格再寫一版、或從 GSM8K 訓練集隨機抽三組各八個範例——思維鏈提示的表現會有變異（如預期），但<mark>都勝過標準提示</mark>。</p>
+
+<h3>2.4　實務上怎麼引出思維鏈？</h3>
+<p>第 29–30 頁整理兩種方法：</p>
+<ul>
+<li><b>思維鏈提示</b>：少樣本、零樣本，以及大量後續研究。問題是：很難分辨表現提升到底來自提示中「人類的示範」，還是模型本身的推理能力。</li>
+<li><b>用大量思維鏈資料微調</b>：例如 Chung 等人（JMLR 2024）的<b class="t" data-k="instruct">指令微調</b>研究，把思維鏈資料納入大規模指令微調。問題是：需要收集大量思維鏈資料。</li>
+</ul>
+
+<h3>2.5　不用提示的思維鏈：CoT 解碼</h3>
+<p>第 31–32 頁（<i>Chain‑of‑Thought Reasoning Without Prompting</i>, 2024）問了一個根本問題：<mark>大型語言模型能自己推理嗎？</mark>提示與微調都牽涉大量人為介入；若想了解模型內在的推理能力，最好兩者都不用。既有文獻顯示，不用思維鏈提示或微調，模型就不會推理——真的嗎？</p>
+<p>作者的答案是：<b>不是</b>。這個印象只是因為大家<mark>只看了貪婪解碼那一條路徑</mark>。</p>
+<p>做法（第 33–35 頁）：用標準問答格式問一個預訓練模型（PaLM‑2）：「我有 3 顆蘋果，我爸比我多 2 顆，我們總共有幾顆？」</p>
+<ol>
+<li><b>第 0 步</b>：不要只取機率最高的第一個詞元，而是取前 k 名（top‑1：「5」、top‑2：「I」、top‑3：「We」、top‑4：「You」、top‑5：「The」）。</li>
+<li><b>每條分支接著用貪婪解碼</b>寫完。結果：「5 apples」✗；「I have 3 apples, my dad has 2 more… so he has 5 apples. 3+5=8.」✓；「We have 5 apples」✗；「You have 3 apples… 3+5=8」✓；「The answer is 5」✗。</li>
+<li><b>挑信心最高的路徑</b>：作者發現，<mark>含有推理步驟的路徑，在最後答案上的信心明顯比較高</mark>。信心的量法是：在答案詞元上，模型給第一名與第二名的機率差距（差距越大越確定）。</li>
+</ol>
+<figure><img src="img/w3/s35.jpg" alt="CoT 解碼：從前 k 個起始詞元分支" loading="lazy"><figcaption><b>講義第 35 頁</b>　答案「8」的底色較深（certain），答案「5」較淺（uncertain）。</figcaption></figure>
+<div class="widget" id="cotW">
+<h4>互動：用信心挑選推理路徑</h4>
+<p class="sub">五條分支與答案來自講義第 34 頁；「信心」長條為<b>示意值</b>，用來呈現論文的概念（第一名與第二名詞元的機率差距）。</p>
+<div id="cotRows"></div>
+<div class="btns"><button type="button" id="cotG">貪婪解碼會選哪條？</button><button type="button" id="cotC">CoT 解碼會選哪條？</button></div>
+<p id="cotOut" style="margin:6px 0 0"></p>
+</div>
+<p><b>結果</b>（第 36–37 頁）：</p>
+<div class="scroll"><table><thead><tr><th>模型</th><th>任務</th><th class="n">貪婪解碼</th><th class="n">CoT 解碼</th></tr></thead><tbody>
+<tr><td>Mistral‑7B</td><td>GSM8K／MultiArith／Year Parity</td><td class="n">9.9／14.3／35.0</td><td class="n">25.1／45.7／66.0</td></tr>
+<tr><td>Gemma‑7B</td><td>GSM8K／MultiArith／Year Parity</td><td class="n">15.2／28.2／49.5</td><td class="n">27.5／49.0／80.8</td></tr>
+<tr><td>PaLM‑2 Large</td><td>GSM8K／MultiArith／Year Parity</td><td class="n">34.8／75.0／57.0</td><td class="n">63.2／86.7／95.0</td></tr>
+</tbody></table></div>
+<p>在不同大小的 PaLM‑2 上，CoT 解碼都穩定優於貪婪解碼（GSM8K：XS 9.0→17.7、Small 14.3→35.1、Medium 21.0→39.7、Large 34.8→63.2、指令微調版 67.8→81.3）。特別有趣的是 Year Parity（判斷某人出生年是奇數還是偶數）：貪婪解碼在模型變大時幾乎沒有進步（61→55→57），CoT 解碼卻從 65 一路升到 95。</p>
+<div class="pair">
+<figure><img src="img/w3/s36.jpg" alt="CoT 解碼在不同模型家族的結果" loading="lazy"><figcaption><b>講義第 36 頁</b>　藍：貪婪；紅：CoT 解碼。</figcaption></figure>
+<figure><img src="img/w3/s37.jpg" alt="CoT 解碼在不同模型規模的結果" loading="lazy"><figcaption><b>講義第 37 頁</b>　GSM8K 與 Year Parity 隨模型規模的變化。</figcaption></figure>
+</div>
+<p><b>總結</b>（第 38 頁）：只要改變解碼方式，大型語言模型就能推理，不需要提示或微調；模型在預訓練後就具備內在的推理能力；CoT 解碼可以利用答案信心，穩定地挑出思維鏈路徑。這也呼應第 1 節：<mark>解碼策略會實質改變模型「看起來」的能力</mark>。</p>
+<div class="key"><strong>本節一句話</strong>思維鏈讓模型先寫中間步驟再回答，在大模型、難題上效果最顯著；而 CoT 解碼顯示推理路徑其實藏在預訓練模型的「非第一名」分支裡，以答案信心就能把它挑出來。</div>
+<label class="done"><input type="checkbox" data-done="s2">這一節我讀完了</label>
+</div></section>
+
+<section id="s3"><div class="wrap">
+<h2>3　擴散生成模型：從雜訊中「雕」出影像</h2>
+<p class="lead">文字是一個詞一個詞生成的；影像通常不是一個像素一個像素生成，而是從一張純雜訊開始，一步步去除雜訊。這就是擴散模型，也是今天文字轉影像、文字轉影片模型的主力。</p>
+<h3>3.1　超越文字生成</h3>
+<p>第 40–44 頁展示幾個例子：輸入「在大學裡上醫學 AI 課的寫實照片」就能生成對應影像；<b class="t" data-k="t2i">文字轉影像</b>模型能依一段詳細描述畫出印象派風格的海邊小鎮；文字轉影片模型（OpenAI 2024 年發表的 Sora）能依「歷史大廳裡巨浪翻起、兩位衝浪者乘浪而行」生成影片。Sora 的技術說明中寫到：以文字為條件的<b>擴散模型</b>，在不同長度、解析度與長寬比的影片和影像上聯合訓練，並使用在影片與影像「潛在編碼的時空區塊」上運作的 Transformer 架構。</p>
+<h3>3.2　直覺：一步一步推導出擴散模型</h3>
+<p>講義第 45–55 頁用一系列投影片推導，邏輯非常漂亮，照順序走一遍：</p>
+<ol>
+<li><b>目標</b>：做一個能生成建築物影像的模型（第 45 頁）。</li>
+<li><b>每次要不一樣</b>：所以輸入一張「雜訊」影像（每個像素設成隨機數），因為雜訊每次都不同，輸出也就不同（第 46–47 頁）。</li>
+<li><b>難題</b>：要怎麼訓練一個「從純雜訊直接產生影像」的模型？不清楚（第 48–49 頁）。</li>
+<li><b>反過來想</b>：給一張影像，要做出它的「雜訊版本」很容易——在每個像素加上隨機數就好；隨機數越大，影像越雜（第 50 頁）。</li>
+<li><b>造訓練資料</b>：把訓練集的每張影像加上不同程度的雜訊，得到一連串越來越雜的版本。相鄰兩張組成一對：\(x_i\)＝較雜的影像，\(y_i\)＝「少一點雜訊」的版本（第 51 頁）。</li>
+<li><b>訓練去雜訊模型</b>：學習從 \(x\) 預測 \(y\)（第 52 頁）。</li>
+<li><b>解決原本的難題</b>：從純雜訊出發，<mark>反覆去雜訊</mark>，每次得到一張雜訊少一點的影像，最後一張就是答案（第 53–55 頁）。</li>
+</ol>
+<p>這就是<b class="t" data-k="diffusion">擴散模型</b>（第 56 頁，Sohl‑Dickstein et al., 2015）。</p>
+<div class="pair">
+<figure><img src="img/w3/s51.jpg" alt="把一張影像做成多個雜訊版本" loading="lazy"><figcaption><b>講義第 51 頁</b>　由左到右雜訊越來越多；(x₁, y₁) 是一對訓練資料。</figcaption></figure>
+<figure><img src="img/w3/s54.jpg" alt="從純雜訊反覆去雜訊" loading="lazy"><figcaption><b>講義第 54 頁</b>　同一個去雜訊模型被重複使用很多次。</figcaption></figure>
+</div>
+<div class="widget" id="difW">
+<h4>互動：前向加雜訊與反向去雜訊</h4>
+<p class="sub">左邊是一張示意的「細胞切片」小圖（雜訊排程：β 由 0.0001 線性增加到 0.02，共 1000 步，與 DDPM 原論文相同）。拖動滑桿看前向過程（加雜訊）；按「反向生成」看從雜訊一步步回到影像。<b>注意：這裡的反向過程直接用原圖代替「模型的預測」，只為呈現概念；真正的擴散模型要靠訓練好的神經網路去預測雜訊。</b></p>
+<div class="grid2" style="align-items:center"><canvas id="difCv" class="cv" width="64" height="64"></canvas>
+<div><label class="mini">擴散步數 t＝<b id="difT">0</b>／1000（雜訊比例 √(1−ᾱₜ)＝<b id="difA">0.00</b>）<input type="range" id="difR" min="0" max="50" value="0"></label>
+<div class="btns"><button type="button" id="difNew">換一組雜訊</button><button type="button" id="difRev">反向生成（從 t＝1000）</button></div></div></div>
+</div>
+<h3>3.3　關鍵改進：預測「雜訊」而不是預測影像</h3>
+<p>第 57 頁（Ho, Jain, Abbeel, 2020，<b class="t" data-k="ddpm">DDPM</b>）：與其訓練模型直接預測「少一點雜訊的影像」，不如讓它<mark>預測影像裡的雜訊</mark>，再從輸入中減掉：</p>
+$$y = x - \text{（預測的雜訊）}$$
+<div class="supp"><strong>補充：DDPM 的數學（給想深入的讀者）</strong>
+<p><b>前向過程</b>：每一步加一點高斯雜訊，\(q(x_t\mid x_{t-1})=\mathcal{N}\big(\sqrt{1-\beta_t}\,x_{t-1},\ \beta_t I\big)\)，\(\beta_t\) 是事先排好的小數字（雜訊排程）。它有一個方便的封閉解，可以從原圖 \(x_0\) 一步跳到任何 t：</p>
+$$x_t=\sqrt{\bar\alpha_t}\,x_0+\sqrt{1-\bar\alpha_t}\,\epsilon,\qquad \epsilon\sim\mathcal{N}(0,I),\quad \bar\alpha_t=\prod_{s=1}^{t}(1-\beta_s)$$
+<p><b>訓練目標</b>：隨機挑一個 t、一組雜訊 \(\epsilon\)，做出 \(x_t\)，讓神經網路 \(\epsilon_\theta(x_t,t)\) 猜出加進去的雜訊：</p>
+$$L=\mathbb{E}_{x_0,t,\epsilon}\big\|\epsilon-\epsilon_\theta(x_t,t)\big\|^2$$
+<p style="margin:0">這就只是一個「預測誤差的平方」，和迴歸的最小平方法是同一種形式。<b>生成時</b>從 \(x_T\sim\mathcal{N}(0,I)\) 出發，每一步用 \(\epsilon_\theta\) 估計雜訊並移除一部分（再加一點小雜訊維持隨機性），重複 T 次（DDPM 原論文 T＝1000）。上面的互動工具用的就是 \(x_t=\sqrt{\bar\alpha_t}x_0+\sqrt{1-\bar\alpha_t}\epsilon\) 這條式子。</p></div>
+<h3>3.4　用提示詞引導生成</h3>
+<p>第 58 頁：怎麼用「可以下提示的介面」來引導、控制影像生成？簡單說，就是把文字（經過文字編碼器變成向量）也當作去雜訊網路的輸入，讓它在每一步預測雜訊時，都參考文字的意思。講義註明第 11 週「多模態 AI」會詳細介紹。</p>
+<p class="mini">補充：常見的技巧包括在壓縮過的潛在空間而非像素空間做擴散（latent diffusion，大幅降低計算量，Stable Diffusion 即採用此法），以及無分類器引導（classifier‑free guidance），用一個參數調整「要多聽提示詞的話」。在醫療上，擴散模型被研究用來生成合成醫學影像（擴增稀少類別的資料、保護隱私），但合成影像可能帶有假的解剖細節，使用時需要嚴格驗證。</p>
+<div class="key"><strong>本節一句話</strong>加雜訊容易、去雜訊可以學；擴散模型訓練一個網路預測影像中的雜訊，生成時從純雜訊出發反覆去雜訊，再用文字條件引導它畫出我們要的內容。</div>
+<label class="done"><input type="checkbox" data-done="s3">這一節我讀完了</label>
+</div></section>
+
+<section id="s4"><div class="wrap">
+<h2>4　超越文字與影像：通用代理、多模態與分子生成</h2>
+<p class="lead">「生成」的對象不限於文字和照片：只要能把資料變成詞元或圖，就能用同一套思維生成影像描述、分子與蛋白質。</p>
+<h3>4.1　Gato：一個權重，做很多事</h3>
+<p>第 59–60 頁（Reed et al., TMLR 2022）：Gato 用<mark>同一組權重</mark>就能玩 Atari 遊戲、為影像寫說明、聊天、用真實機械手臂堆積木等。做法是把來自不同任務與模態的資料（文字、影像、本體感覺、連續與離散的動作）都序列化成一長串扁平的詞元，分批後交給一個類似大型語言模型的 Transformer 處理。</p>
+<figure><img src="img/w3/s60.jpg" alt="Gato：不同模態序列化成詞元" loading="lazy"><figcaption><b>講義第 60 頁</b>　各種資料被切成詞元、合併成批次送入 Gato，輸出被遮罩並右移的目標序列。</figcaption></figure>
+<h3>4.2　影像轉文字的大型多模態模型</h3>
+<p>第 61–63 頁：Flamingo 是一個視覺－語言模型，輸入「影像與文字交錯」的資料，輸出文字。這類<b class="t" data-k="lmm">大型多模態模型</b>的架構通常有三塊：</p>
+<ul>
+<li><b>視覺編碼器</b>（通常已預訓練）：把影像變成向量。</li>
+<li><b>連接模組</b>（可訓練）：把影像向量轉成語言模型看得懂的「視覺詞元」。</li>
+<li><b>語言模型</b>（通常已預訓練）：產生文字。例如看到一隻狗的照片，輸出「一隻狗躺在草地上、旁邊有飛盤」。</li>
+</ul>
+<p><b>訓練目標</b>：交叉注意影像的影像轉文字生成，只在<mark>語言輸出</mark>上計算自迴歸損失。第 63 頁右側的遮罩圖顯示：文字詞元可以注意所有視覺詞元與它之前的文字詞元（下三角），但不需要預測視覺詞元。</p>
+<div class="pair">
+<figure><img src="img/w3/s62.jpg" alt="影像轉文字模型架構" loading="lazy"><figcaption><b>講義第 62 頁</b>　視覺編碼器 → 連接模組 → 語言模型。</figcaption></figure>
+<figure><img src="img/w3/s63.jpg" alt="影像轉文字的訓練目標" loading="lazy"><figcaption><b>講義第 63 頁</b>　只對語言輸出計算下一個詞元的損失。</figcaption></figure>
+</div>
+<p><b>Flamingo 的具體設計</b>（第 64 頁）：</p>
+<table class="stack"><thead><tr><th>模組</th><th>Flamingo 的選擇</th></tr></thead><tbody>
+<tr><td>語言模型</td><td>預訓練的 Chinchilla（700 億參數），訓練時凍結不動</td></tr>
+<tr><td>連接模組</td><td><b class="t" data-k="perceiver">Perceiver Resampler</b>＋插在語言模型各層之間的<b class="t" data-k="gatedxattn">閘控交叉注意力</b>層（從零開始訓練）</td></tr>
+<tr><td>視覺編碼器</td><td>預訓練的 Normalizer‑Free ResNet（NFNet），凍結不動</td></tr>
+</tbody></table>
+<figure><img src="img/w3/s64.jpg" alt="Flamingo 架構" loading="lazy"><figcaption><b>講義第 64 頁</b>　藍色雪花圖示＝預訓練後凍結；紫色＝從零訓練。</figcaption></figure>
+<p><b>湧現的能力：多模態情境內學習</b>（第 65–67 頁）。和第 2 節的少樣本提示一樣，只要在提示中放幾組「圖片＋說明」，Flamingo 就能照格式處理新圖片：給「這是一隻龍貓，主要分布在智利」「這是一隻柴犬，在日本很受歡迎」兩個範例，再給一張紅鶴的圖，它會接著寫「一隻紅鶴，分布在加勒比海與南美洲」；給「2＋1＝3」「5＋6＝11」的手寫算式圖，它能算出「3×6＝18」。它也能在不額外訓練的情況下進行多張影像的視覺對話。講義註明第 11 週會再深入。</p>
+<figure><img src="img/w3/s65.jpg" alt="Flamingo 多模態情境內學習" loading="lazy"><figcaption><b>講義第 65 頁</b>　輸入提示（交錯的圖片與文字）→ 模型補完。</figcaption></figure>
+<p class="mini">補充：醫療版的 Med‑Flamingo（Moor et al., 2023）沿用同樣架構，以醫學教科書與論文中的圖文資料繼續訓練，用來做醫學影像的少樣本問答。</p>
+
+<h3>4.3　分子、細胞與組織結構的生成</h3>
+<p>第 68–71 頁：生成的對象可以是<mark>具有高藥效的分子</mark>（第 68 頁，每個分子下方的數字是預測的藥效分數）、<mark>修改既有分子以提高藥效</mark>（第 69 頁）、以<b>分子圖</b>形式生成新分子（第 70 頁，原子是節點、化學鍵是邊），以及同時生成<b>序列與結構</b>（第 71 頁）。講義註明第 10 週「分子 AI」會詳細介紹。</p>
+<figure><img src="img/w3/s70.jpg" alt="分子圖生成" loading="lazy"><figcaption><b>講義第 70 頁</b>　輸入一批分子圖 → 生成模型 → 新的分子圖。</figcaption></figure>
+<h3>4.4　案例：PocketGen 生成蛋白質口袋</h3>
+<p>第 72–74 頁是 Zitnik 實驗室的工作（PocketGen，Nature Machine Intelligence 2024）。目標：給定一個<b class="t" data-k="ligand">配體</b>小分子與一個蛋白質，重新設計蛋白質上的<b class="t" data-k="pocket">結合口袋</b>（序列與三維結構），讓它與配體結合得更緊（更高的結合親和力）。</p>
+<ol>
+<li><b>結構初始化</b>：口袋區域的胺基酸序列一開始是未知的（圖中「FDGK???????FPP」的問號）。</li>
+<li><b>雙層圖 Transformer</b>（Bilevel Graph Transformer）：在「殘基／配體層級」與「原子層級」兩個層次上做注意力，同時更新特徵與原子座標。</li>
+<li><b>序列精煉</b>：用一個預訓練的蛋白質語言模型，在其中插入「結構轉接層」（Structural Adapter Layer），讓它參考結構資訊來填入胺基酸序列（得到「FDGKDGLLAHAFPP」）。</li>
+<li>結構與序列<b>反覆交替精煉</b>，直到收斂。</li>
+</ol>
+<figure><img src="img/w3/s72.jpg" alt="PocketGen 反覆精煉序列與結構" loading="lazy"><figcaption><b>講義第 72 頁</b>　上：整體流程；下：雙層注意力與座標更新。</figcaption></figure>
+<p><b>結果</b>（第 74 頁）：相較於其他方法（PocketOpt、DEPACT、dyMEAN、FAIR、RFDiffusion 等），PocketGen 在結構有效性、胺基酸序列恢復率、與目標配體的結合親和力上都有改善，生成效率更好，而且表現隨所用蛋白質語言模型的大小提升而進步（又是一個規模法則的例子）。</p>
+<figure><img src="img/w3/s74.jpg" alt="PocketGen 結果" loading="lazy"><figcaption><b>講義第 74 頁</b>　左：各指標比較表；中：生成時間；右：表現與蛋白質語言模型大小的關係。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>把任何資料變成詞元或圖，就能套用生成模型：Gato 用一組權重處理多種任務，Flamingo 接起凍結的視覺編碼器與語言模型、能做多模態情境內學習，PocketGen 則反覆精煉蛋白質口袋的序列與結構。</div>
+<label class="done"><input type="checkbox" data-done="s4">這一節我讀完了</label>
+</div></section>
+
+<section id="s5"><div class="wrap">
+<h2>5　檢索增強生成（RAG）：先查資料，再回答</h2>
+<div class="callout"><b class="h">本節為補充內容</b>講義大綱列出 RAG，但 PDF 沒有對應的投影片。以下依 RAG 的原始論文（Lewis et al., NeurIPS 2020）與醫療 RAG 的評測研究整理，讓這一週的主題完整。</div>
+<h3>5.1　為什麼需要 RAG？</h3>
+<p>大型語言模型的知識全部「壓縮」在參數裡，帶來三個問題：</p>
+<ul>
+<li><b>知識會過時</b>：預訓練之後才發表的指引、新藥核准，模型不知道。</li>
+<li><b>會產生幻覺</b>：不知道時仍會流暢地編出答案（第 1.8 節）。</li>
+<li><b>難以查證</b>：答案沒有出處，醫師無法檢查。</li>
+</ul>
+<p><b class="t" data-k="rag">檢索增強生成</b>的想法很簡單：<mark>回答前，先從一個可信的資料庫找出相關段落，把它們放進提示，再請模型根據這些段落回答並引用</mark>。這正是第 2 週提到醫學問答的兩種模式——檢索與推理——的結合。</p>
+<h3>5.2　RAG 的流程</h3>
+<ol>
+<li><b>建立索引</b>（事先做一次）：把指引、教科書、論文切成小段落（chunk），每段用一個嵌入模型轉成向量，存進<b class="t" data-k="vectordb">向量資料庫</b>。</li>
+<li><b>檢索</b>：把使用者的問題也轉成向量，用<b class="t" data-k="cosine">餘弦相似度</b>找出最相近的前 k 段。</li>
+<li><b>增強</b>：把檢索到的段落和問題一起組成提示，例如「請只根據以下資料回答，並標註引用編號」。</li>
+<li><b>生成</b>：語言模型讀這個提示產生答案。</li>
+</ol>
+<div class="widget" id="ragW">
+<h4>互動：迷你 RAG</h4>
+<p class="sub">下方是 6 段<b>示意的知識庫段落</b>（為教學撰寫的一般性敘述，並非真實指引原文）。選一個問題，看檢索分數（這裡用簡化的關鍵詞重疊代替向量相似度）、取出的前 2 段，以及組合好的提示。</p>
+<div class="btns" id="ragQ"></div>
+<div id="ragOut"></div>
+</div>
+<h3>5.3　醫療中的價值與限制</h3>
+<ul>
+<li><b>價值</b>：能使用最新、在地的資料（例如醫院自己的用藥規範）；答案可以附出處供查核；更新知識只需更新資料庫，不必重新訓練模型。</li>
+<li><b>限制一：檢索錯了，生成就錯了</b>。如果找到的是過時或無關的段落，模型可能照樣據此回答。</li>
+<li><b>限制二：模型不一定忠於資料</b>。即使給了正確段落，模型仍可能混入自己參數中的（錯誤）知識。</li>
+<li><b>限制三：段落切割與檢索設定很重要</b>。段落太短會失去上下文，太長會塞滿提示；用哪個嵌入模型、取幾段，都會影響結果。</li>
+</ul>
+<p class="mini">延伸閱讀：Xiong 等人（Findings of ACL 2024）建立 MIRAGE 基準，系統性比較不同語料庫、檢索器與語言模型組合在醫學問答上的表現，發現 RAG 能明顯提升多數模型的正確率，但最佳組合因任務而異。第 4 週會談到模型如何主動「使用工具」，RAG 可以看成其中最基本的一種工具。</p>
+<div class="key"><strong>本節一句話</strong>RAG ＝ 先檢索可信資料、再根據資料生成並引用；它緩解了知識過時、幻覺與無法查證的問題，但檢索品質與模型是否忠於資料，決定了它的上限。</div>
+<label class="done"><input type="checkbox" data-done="s5">這一節我讀完了</label>
+</div></section>
+
+<section id="s6"><div class="wrap">
+<h2>重點回顧：翻開卡片考考自己</h2>
+<div class="recap">
+<button class="flip" type="button"><div class="in"><div class="f"><b>f、softmax、g 各負責什麼？</b><span>點我翻面</span></div><div class="b">f（模型）對每個詞給分數 logits；softmax 把分數變機率；g（解碼演算法）從機率挑出實際輸出的詞。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>貪婪解碼的缺點？</b><span>點我翻面</span></div><div class="b">短視、無法反悔、常重複或空泛、偏向短句、可能錯過整體機率最高的序列。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>為什麼不窮舉？束搜尋怎麼折衷？</b><span>點我翻面</span></div><div class="b">窮舉是 O(V^T)，不可能。束搜尋每步只保留累積對數機率前 k 名，並常需長度正規化。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>top‑k 與 top‑p 的差別？</b><span>點我翻面</span></div><div class="b">top‑k 固定保留 k 個詞；top‑p 保留累積機率超過 p 的最小集合，大小隨模型信心自動調整。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>溫度怎麼影響輸出？</b><span>點我翻面</span></div><div class="b">logits 除以 T 再 softmax：T 小→集中、保守；T 大→平坦、多樣；T→0 等於貪婪。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>解碼與幻覺的關係？</b><span>點我翻面</span></div><div class="b">束搜尋可能強化內部一致但錯誤的序列；取樣減少系統性幻覺但增加變異。解碼產生的分布 q(x) ≠ 模型的 p(x)。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>思維鏈提示何時最有用？</b><span>點我翻面</span></div><div class="b">在大模型與多步驟的難題上；小模型幾乎沒幫助。對不同標註者與範例都比標準提示好。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>CoT 解碼怎麼挑路徑？</b><span>點我翻面</span></div><div class="b">第一步分支取前 k 個詞元，各自貪婪寫完，選答案信心（第一名與第二名機率差）最高的路徑；常是含推理的那條。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>擴散模型的訓練目標？</b><span>點我翻面</span></div><div class="b">把影像加上已知雜訊，讓網路預測那個雜訊（DDPM）；生成時從純雜訊反覆去雜訊。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>RAG 的四個步驟？</b><span>點我翻面</span></div><div class="b">建立索引（切段、嵌入）→ 檢索相似段落 → 把段落放進提示 → 生成並引用。</div></div></button>
+</div>
+<label class="done"><input type="checkbox" data-done="s6">重點回顧完成</label>
+</div></section>
+
+<section id="s7"><div class="wrap">
+<h2>名詞表</h2>
+<p>本週出現的名詞，依出現順序排列。可輸入中文或英文搜尋。</p>
+<input class="gs" id="gs" type="search" placeholder="搜尋名詞，例如：束搜尋、temperature、擴散" aria-label="搜尋名詞">
+<div class="gl" id="gl"></div>
+</div></section>
+
+<section id="s8"><div class="wrap">
+<h2>自我測驗：15 題選擇題</h2>
+<p>每題選一個答案，選完會立刻顯示對錯與解析。</p>
+<div id="quiz"></div>
+<div class="score"><span id="sc">已作答 0／15　答對 0 題</span><button type="button" id="reset">重新作答</button></div>
+</div></section>
+<footer><div class="wrap">本週依哈佛 AIM 2 第 3 講投影片（Marinka Zitnik）改寫；第 5 節 RAG 與標示「補充」的段落為依原始論文或通用知識補充的內容；互動工具中的數值為教學示意。投影片截圖版權屬原作者，僅供個人學習。</div></footer>

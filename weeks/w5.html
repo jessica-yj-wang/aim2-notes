@@ -1,0 +1,338 @@
+<header class="hero">
+  <div class="wrap">
+    <small>Harvard BMIF 203 / BMI 702 · AIM 2：醫學人工智慧 II · 2026 春季 · 第 5 週（講者：Grey Kuling）</small>
+    <h1>第 5 週　醫學影像 I：從像素到診斷——CNN 與 U‑Net</h1>
+    <p>原講義主題：認識各種醫學影像資料（放射、腫瘤、病理與其他模態）、醫學影像的 AI 任務（分類、迴歸、分割）、卷積神經網路及其在醫學影像中的角色、分割技術與 U‑Net 架構。前四週處理的是文字，這週換成影像：一張 X 光片在電腦眼中是什麼？卷積怎麼找出病灶？U‑Net 為什麼能精準描出腫瘤邊界？</p>
+    <nav class="map" style="--n:5" aria-label="本章路線圖">
+      <a class="stop" href="#s1"><i>1</i><b>影像模態與物理</b><span>X 光、CT、MRI、PET、病理</span></a>
+      <a class="stop" href="#s2"><i>2</i><b>五種 AI 任務</b><span>分類到影像增強</span></a>
+      <a class="stop" href="#s3"><i>3</i><b>卷積神經網路</b><span>卷積、池化、全連接</span></a>
+      <a class="stop" href="#s4"><i>4</i><b>分割與 U‑Net</b><span>跳躍連接、Dice</span></a>
+      <a class="stop" href="#s5"><i>5</i><b>實務與未來</b><span>前處理、評估、聯邦學習</span></a>
+    </nav>
+  </div>
+</header>
+
+<section id="s0"><div class="wrap">
+<h2>本章導讀</h2>
+<p class="lead">醫學影像是 AI 在醫療中最早、也最成熟的應用領域。這一週的目標是建立兩個基礎：<mark>知道各種影像是怎麼「拍」出來的（因為這決定了資料的特性與雜訊），以及知道卷積神經網路與 U‑Net 是怎麼「看」影像的</mark>。第 6 週會在這個基礎上介紹視覺基礎模型與泛化問題。</p>
+<h3>讀完這一章，你應該能夠……</h3>
+<ol>
+<li>說明 X 光、CT、MRI、超音波、PET、數位病理的成像原理、優缺點與常見用途。</li>
+<li>區分醫學影像的五種 AI 任務：分類、迴歸、分割、對位、影像增強。</li>
+<li>理解影像在電腦中是 2D／3D 的數字矩陣，並能手算卷積、池化與輸出大小。</li>
+<li>說明 CNN 為什麼適合醫學影像（局部感受野、平移等變性、階層式特徵、遷移學習）。</li>
+<li>畫出 U‑Net 的架構（編碼器、瓶頸、解碼器、跳躍連接），並說明它為何適合資料少的醫學分割。</li>
+<li>計算 Dice 與 IoU，說明 Dice 損失、類別不平衡的處理，以及 nnU‑Net、MedSAM 的定位。</li>
+<li>規劃一個醫學影像研究的資料切分與評估方式，並說明聯邦學習的好處與挑戰。</li>
+</ol>
+<h3>醫學影像為什麼重要？（講義第 7 頁）</h3>
+<ul>
+<li><b>使用量極大</b>：全球每年約有 42 億次診斷性醫學影像檢查；光是美國每年約 6.91 億次，主要來自 CT、傳統放射攝影、牙科攝影與核子醫學。</li>
+<li><b>影響診斷與治療</b>：對癌症偵測、手術規劃、慢性病管理都很關鍵。講義引用放射學組織常說的「醫院約 80% 的診斷由影像驅動」——注意講義自己也標註這是「常被引用的數字」，並非嚴格的研究估計。</li>
+<li><b>挑戰</b>：資料量巨大，因此需要自動化與 AI；影像的擷取與重建參數差異很大（不同機器、不同設定）。</li>
+</ul>
+<label class="done"><input type="checkbox" data-done="s0">這一節我讀完了</label>
+</div></section>
+
+<section id="s1"><div class="wrap">
+<h2>1　醫學影像的模態與物理原理</h2>
+<h3>1.1　所有影像的共同原理</h3>
+<p>第 8 頁：不論哪一種影像，成像的大原則都是——<mark>發射或穿透一種波（電磁波或聲波），偵測器量測這個波被衰減、反射或散射的程度，再重建出影像</mark>。數學上這是一個<b class="t" data-k="inverse">逆問題</b>：從體外量到的訊號，反推體內的結構。不同模態的差別在於用哪一種波：X 光（X 射線）、MRI（射頻波）、超音波（聲波）、PET（正子）。</p>
+<p>講義寫出 X 光的指數衰減公式（比爾－朗伯定律）：</p>
+$$I_{\text{detected}}=I_{\text{emitted}}\cdot\exp(-\mu d)$$
+<p>\(\mu\) 是組織的線性衰減係數（骨頭大、空氣小），\(d\) 是穿過的厚度。白話：<mark>穿過的東西越密、越厚，到達偵測器的射線越少</mark>，所以骨頭在 X 光片上是白的（射線被擋住），肺是黑的（射線大多穿過）。</p>
+<div class="widget" id="attW">
+<h4>互動：X 光的衰減</h4>
+<p class="sub">選一種組織、調整厚度，看看有多少比例的 X 光能到達偵測器。衰減係數為<b>示意的近似值</b>（實際值會隨 X 光能量改變）。</p>
+<div class="btns" id="attBtns"></div>
+<label class="mini">厚度 d＝<b id="attD">5</b> 公分<input type="range" id="attR" min="0.5" max="20" step="0.5" value="5"></label>
+<div id="attOut"></div>
+</div>
+<figure><img src="img/w5/s5.jpg" alt="醫學影像的物理原理" loading="lazy"><figcaption><b>講義第 8 頁</b>　右上：射線穿過物體後強度呈指數衰減。</figcaption></figure>
+
+<h3>1.2　放射影像：X 光、CT、MRI、超音波</h3>
+<table class="stack"><thead><tr><th>模態</th><th>原理</th><th>特性與用途</th></tr></thead><tbody>
+<tr><td><b>X 光</b></td><td>以 X 光光子做 2D 投影；衰減程度取決於組織密度</td><td>快速、便宜；胸部 X 光、骨折。缺點是 3D 結構重疊在一張 2D 影像上</td></tr>
+<tr><td><b class="t" data-k="ct">電腦斷層</b></td><td>從許多角度拍 X 光投影，再用 Radon 轉換或濾波反投影重建</td><td>產生 3D 體積資料；有游離輻射</td></tr>
+<tr><td><b class="t" data-k="mri">磁振造影</b></td><td>用強磁場與射頻脈衝操控質子自旋；訊號記錄在 k 空間，用反傅立葉轉換重建</td><td>軟組織對比佳、無游離輻射；較慢、較貴</td></tr>
+<tr><td><b>超音波</b></td><td>高頻聲波，由探頭接收反射波</td><td>即時影像，產科、心臟超音波常用；安全（無游離輻射），但<mark>高度依賴操作者</mark></td></tr>
+</tbody></table>
+<div class="pair">
+<figure><img src="img/w5/s6.jpg" alt="X 光與 CT" loading="lazy"><figcaption><b>講義第 9 頁</b>　X 光（手部、胸部）與 CT 影像及設備。</figcaption></figure>
+<figure><img src="img/w5/s7.jpg" alt="MRI 與超音波" loading="lazy"><figcaption><b>講義第 10 頁</b>　腦部 MRI、MRI 設備、超音波影像與探頭。</figcaption></figure>
+</div>
+<div class="supp"><strong>補充：CT 的數字是什麼意思？</strong>CT 每個體素的數值以<b class="t" data-k="hu">亨氏單位</b>（HU）表示，定義水為 0、空氣約 −1000，脂肪約 −100、軟組織約 +20 到 +80、骨頭可達 +1000 以上。因為範圍很大，放射科醫師會用「窗寬／窗位」只顯示某一段範圍（例如肺窗、縱膈窗、骨窗）。做 AI 時，同樣需要決定要把哪一段 HU 範圍正規化到 0–1，這是重要的前處理步驟。MRI 則沒有這種絕對單位，不同機器的強度值不能直接比較，正規化更麻煩。</div>
+
+<h3>1.3　腫瘤影像：PET 與特殊 MRI</h3>
+<p><b class="t" data-k="pet">正子斷層造影</b>（第 11 頁）：注射會放出正子的放射性示蹤劑（例如 FDG，一種帶放射性的葡萄糖類似物）；正子與電子相遇湮滅產生光子，偵測後重建示蹤劑的分布。它顯示的是<mark>代謝活性</mark>（癌細胞吃很多葡萄糖），常用於腫瘤偵測與分期。</p>
+<p><b>特殊 MRI 序列</b>：功能性 MRI（fMRI）用於腦功能定位；擴散加權影像與表觀擴散係數（DWI／ADC）用於腫瘤特性與細胞密度評估（細胞越密集，水分子擴散越受限，ADC 越低）；磁振頻譜（MRS）用於代謝分析。</p>
+<figure><img src="img/w5/s8.jpg" alt="PET 與特殊 MRI" loading="lazy"><figcaption><b>講義第 11 頁</b>　上：PET 與 PET‑CT 融合影像；下：fMRI、DWI、MRS。</figcaption></figure>
+
+<h3>1.4　病理影像：數位切片</h3>
+<p>第 12 頁：<b class="t" data-k="wsi">全切片影像</b>以高解析度掃描組織切片（例如 40 倍放大），一張影像可以達到<mark>十億像素等級</mark>，遠超過一般 CNN 能一次處理的大小，因此通常要切成許多小圖塊（patch）處理。常見的染色與技術：</p>
+<ul>
+<li><b class="t" data-k="he">H&amp;E 染色</b>：觀察組織型態的標準染色。</li>
+<li><b>組織化學染色</b>：凸顯特定化學成分。</li>
+<li><b class="t" data-k="ihc">免疫組織化學染色</b>：用抗體標示特定蛋白質（例如乳癌的 HER2、ER）。</li>
+<li><b>原位雜交</b>：偵測特定核酸序列。</li>
+<li><b>PCR 類檢測</b>：組織的分子診斷（不一定是「影像」，但可產生可視化的電泳或訊號）。</li>
+</ul>
+<figure><img src="img/w5/s9.jpg" alt="數位病理與染色" loading="lazy"><figcaption><b>講義第 12 頁</b>　H&amp;E、IHC 等不同染色的組織切片。</figcaption></figure>
+
+<h3>1.5　其他模態與 4D 影像</h3>
+<p>第 13 頁：<b>內視鏡</b>以攝影機直接觀察體腔（消化道、肺），常以影片記錄（多了時間維度）。<b>4D 影像</b>＝3D＋時間，例如放射治療規劃時用 4D CT 追蹤會隨呼吸移動的肺，或即時 MRI 序列。新興模態還有光學同調斷層掃描（OCT，眼科常用）、光聲影像等。</p>
+<div class="key"><strong>本節一句話</strong>所有影像都是「發出一種波、量它怎麼被身體改變、再反推結構」的逆問題；X 光／CT 看密度、MRI 看軟組織、超音波即時但依賴操作者、PET 看代謝、病理切片是十億像素的組織型態。成像原理決定了資料的雜訊與差異，也決定了 AI 要怎麼前處理。</div>
+<label class="done"><input type="checkbox" data-done="s1">這一節我讀完了</label>
+</div></section>
+
+<section id="s2"><div class="wrap">
+<h2>2　醫學影像的五種基本 AI 任務</h2>
+<p>第 14–15 頁的五種任務，用一張表整理：</p>
+<table class="stack"><thead><tr><th>任務</th><th>輸出</th><th>例子</th></tr></thead><tbody>
+<tr><td><b>分類</b></td><td>一個類別（有／無病，或多類）</td><td>腫瘤 vs. 正常；不同腫瘤類型</td></tr>
+<tr><td><b>迴歸</b></td><td>一個連續數值</td><td>腫瘤體積、疾病進展；常用於定量影像生物標記</td></tr>
+<tr><td><b class="t" data-k="seg">分割</b></td><td>每個像素／體素的標籤（一張遮罩）</td><td>描出腫瘤、器官的邊界；量測大小、形狀、位置；手術與放射治療規劃的基礎</td></tr>
+<tr><td><b class="t" data-k="reg">影像對位</b></td><td>一個空間轉換</td><td>對齊同一模態或不同模態的影像（CT‑MRI 融合）、校正病人移動；多模態融合與縱貫追蹤的關鍵</td></tr>
+<tr><td><b>影像增強</b></td><td>一張改善後的影像</td><td>降低雜訊與假影、提升對比與解析度；常作為下游分析的前處理</td></tr>
+</tbody></table>
+<figure><img src="img/w5/s11.jpg" alt="五種 AI 任務" loading="lazy"><figcaption><b>講義第 14 頁</b>　右側示意圖：迴歸（箭頭）、分類（方塊）、分割（圈出區域）、對位（兩個圓對齊）、增強（星號）。</figcaption></figure>
+<div class="callout"><b class="h">和你的研究連結</b>分割得到的腫瘤體積、肝臟脂肪比例、內臟脂肪面積等，可以成為流病研究中的<b>定量影像生物標記</b>——例如用 CT 自動分割的內臟脂肪量當暴露變項，研究它與心腎代謝疾病的關係。這時分割模型的誤差就變成了「暴露測量誤差」，需要報告它的準確度（例如 Dice）與在不同族群的表現。</div>
+<label class="done"><input type="checkbox" data-done="s2">這一節我讀完了</label>
+</div></section>
+
+<section id="s3"><div class="wrap">
+<h2>3　卷積神經網路（CNN）</h2>
+<p class="lead">第 1–4 週的 Transformer 處理的是「一串詞元」；影像是一個二維（或三維）的格子。<b class="t" data-k="cnn">卷積神經網路</b>就是專門為格子狀資料設計的神經網路，2012 年 AlexNet 之後主導電腦視覺將近十年，至今仍是醫學影像的主力。</p>
+<h3>3.1　影像就是數字矩陣</h3>
+<p>第 18 頁：</p>
+<ul>
+<li><b>2D 影像</b>（X 光、病理切片）：高 × 寬的矩陣。<b>3D 影像</b>（CT、MRI、超音波體積）：高 × 寬 × 深。</li>
+<li><b class="t" data-k="pixel">像素</b>是 2D 影像的最小單位；<b class="t" data-k="voxel">體素</b>是 3D 影像的最小單位，代表一小塊立方體的組織。</li>
+<li><b>強度值</b>：灰階影像是單通道（MRI、CT、X 光）；彩色影像是多通道（病理切片的 RGB、螢光顯微鏡）。</li>
+<li>CT 與 MRI 是一疊 2D 切片組成的 3D 體積；超音波可以是 2D 或 3D，取決於探頭。</li>
+</ul>
+<figure><img src="img/w5/s15.jpg" alt="影像是 2D 與 3D 矩陣" loading="lazy"><figcaption><b>講義第 18 頁</b>　同一個字母「A」在 32×32、16×16、8×8 像素下的樣子：解析度越低，細節越少。</figcaption></figure>
+
+<h3>3.2　卷積層：核心運算</h3>
+<p>第 19 頁：對輸入特徵圖 \(\mathbf{X}\in\mathbb{R}^{H\times W}\) 與一個 \(k\times k\) 的<b class="t" data-k="kernel">卷積核</b>（濾波器）\(\mathbf{K}\)，位置 \((x,y)\) 的輸出是：</p>
+$$(\mathbf{X}*\mathbf{K})(x,y)=\sum_{i=0}^{k-1}\sum_{j=0}^{k-1}\mathbf{X}(x+i,\,y+j)\,\mathbf{K}(i,j)+b$$
+<p>白話：<mark>把一個小視窗放在影像上，視窗內的像素和卷積核對應相乘再加總（加上偏差 b），得到一個數；然後視窗往旁邊滑一格，重複。</mark>所有位置的輸出組成一張新的<b class="t" data-k="featuremap">特徵圖</b>。</p>
+<ul>
+<li>講義註明：實作上常是「互相關」（cross‑correlation，不翻轉卷積核），但概念相同。</li>
+<li><b>步幅（stride）</b> \(s\)：視窗每次移動幾格。<b>填補（padding）</b>：在邊緣補 0，可維持輸出的空間大小。</li>
+<li><b>多通道</b>：如果輸入有 \(C_{\text{in}}\) 個通道（例如 RGB 是 3），每個卷積核的深度也要是 \(C_{\text{in}}\)：\(\mathbf{K}\in\mathbb{R}^{k\times k\times C_{\text{in}}}\)。用 \(C_{\text{out}}\) 個不同的卷積核，就得到 \(C_{\text{out}}\) 個通道的輸出特徵圖，每一個都學習偵測不同的樣式。</li>
+</ul>
+<p>重點是：<mark>卷積核裡的數字不是人設計的，而是訓練學出來的。</mark>網路會自己學到「偵測邊緣」「偵測紋理」等卷積核。</p>
+<div class="widget" id="convW">
+<h4>互動：卷積遊樂場</h4>
+<p class="sub">左邊是一張 8×8 的示意影像（一個亮的方塊病灶）。選一個卷積核，看輸出的特徵圖（3×3 核、步幅 1、不填補 → 6×6）。點輸出的任一格，看它是怎麼算出來的。</p>
+<div class="btns" id="kBtns"></div>
+<div class="grid2" style="align-items:start"><div><p class="mini" style="margin:0 0 4px">輸入影像 X</p><div id="cvIn"></div></div><div><p class="mini" style="margin:0 0 4px">輸出特徵圖 X * K</p><div id="cvOut"></div></div></div>
+<p id="cvCalc" class="mini" style="margin:8px 0 0"></p>
+</div>
+<div class="widget" id="sizeW">
+<h4>互動：輸出大小計算器</h4>
+<p class="sub">輸出邊長 ＝ ⌊(W − K + 2P) / S⌋ ＋ 1（W 輸入邊長、K 卷積核大小、P 填補、S 步幅）。</p>
+<div class="grid2">
+<label class="mini">輸入 W＝<b id="szWv">32</b><input type="range" id="szW" min="4" max="256" value="32"></label>
+<label class="mini">卷積核 K＝<b id="szKv">3</b><input type="range" id="szK" min="1" max="11" step="2" value="3"></label>
+<label class="mini">填補 P＝<b id="szPv">1</b><input type="range" id="szP" min="0" max="5" value="1"></label>
+<label class="mini">步幅 S＝<b id="szSv">1</b><input type="range" id="szS" min="1" max="4" value="1"></label>
+</div>
+<p id="szOut" style="margin:8px 0 0"></p>
+</div>
+
+<h3>3.3　池化層與非線性</h3>
+<p>第 20 頁：</p>
+<ul>
+<li><b class="t" data-k="pooling">池化</b>：降低空間維度，達到某種程度的平移不變性。常見的是最大池化或平均池化。例如 \(\text{MaxPool}(2\times2)\) 把高和寬各減半：講義的例子 4×4 矩陣 [[1,0,2,3],[4,6,6,8],[3,1,1,0],[1,2,2,4]] 經過 2×2 最大池化，每個 2×2 區塊取最大值，得到 [[6,8],[3,4]]。</li>
+<li><b>非線性激活函數</b>：最常用 <b class="t" data-k="relu">ReLU</b>，\(\sigma(z)=\max(0,z)\)，負數變 0、正數保留。其他變形還有 Leaky ReLU、ELU 等。沒有非線性，疊再多層也只等於一個線性轉換。</li>
+</ul>
+<figure><img src="img/w5/s17.jpg" alt="池化與 ReLU" loading="lazy"><figcaption><b>講義第 20 頁</b>　右上：2×2 最大池化的數值例子；右下：ReLU 函數圖形。</figcaption></figure>
+
+<h3>3.4　全連接層與經典架構</h3>
+<p>第 21 頁：經過多次「卷積＋池化」後，特徵圖被攤平成一條向量，送進一或多層<b>全連接層</b>做分類或迴歸。若特徵圖沒有被充分縮小，全連接層的參數會非常多。</p>
+<p>經典架構：</p>
+<ul>
+<li><b>早期 CNN</b>：LeNet（1998，手寫數字）、AlexNet（2012，ImageNet 競賽的突破，開啟深度學習熱潮）、VGG（2014，用很多個 3×3 卷積堆深）。</li>
+<li><b>更深的 CNN</b>：<b class="t" data-k="resnet">ResNet</b>（2015/2016，用跳躍連接讓上百層的網路能訓練，和第 1 週 Transformer 的殘差連接是同一個想法）、DenseNet（2017，每一層都連到後面所有層）。</li>
+</ul>
+<figure><img src="img/w5/s18.jpg" alt="全連接層與 CNN 架構" loading="lazy"><figcaption><b>講義第 21 頁</b>　LeNet 風格的架構：卷積 → 池化 → 卷積 → 池化 → 攤平 → 全連接 → 輸出。</figcaption></figure>
+
+<h3>3.5　為什麼 CNN 適合醫學影像？</h3>
+<p>第 22 頁列出三個理由：</p>
+<ul>
+<li><b>局部感受野與平移等變性</b>：前幾層學到低階的邊緣與紋理（對細微的組織邊界很有幫助）；同一個卷積核在整張影像上共用，所以<mark>病灶不論出現在影像哪個位置，都能被同樣的方式偵測</mark>。</li>
+<li><b>階層式特徵擷取</b>：抽象程度逐層增加——邊緣 → 紋理 → 器官／病變。很大的影像（高解析度掃描）可以切成圖塊或先降取樣再處理。</li>
+<li><b>資料效率與遷移學習</b>：在自然影像（ImageNet）上預訓練的網路，有時可以微調來做醫學任務；資料擴增對相對小的醫學資料集非常關鍵。</li>
+</ul>
+<p class="note">用詞說明：講義標題寫「平移等變性（equivariance）」，內文寫「平移不變性（invariance）」。精確地說，卷積層是<b>等變</b>的（病灶移動，特徵圖上的反應也跟著移動）；加上池化與最後的全域彙整後，整個分類網路才大致<b>不變</b>（不論病灶在哪裡，輸出的類別相同）。</p>
+<p><b>其他架構</b>（第 17 頁）：<b class="t" data-k="vit">視覺 Transformer</b> 把影像切成小區塊當作「詞元」，用自注意力取代卷積，能捕捉全域關係，但通常需要更多資料；<b>膠囊網路</b>試圖保留空間階層與方向資訊，可能有助於複雜的解剖結構。第 6 週的視覺基礎模型多以 ViT 為基礎。</p>
+
+<h3>3.6　CNN 用於分類與迴歸的實例</h3>
+<p><b>分類</b>（第 23 頁，Ibrahim et al., 2021）：Deep‑chest 模型用胸部 X 光與 CT 影像，同時分類 COVID‑19、肺炎、肺癌與正常。比較了 VGG19＋CNN、ResNet152V2 等架構，報告準確率、召回率、PPV、特異度、NPV、F1、MCC、AUC 等多種指標（VGG19＋CNN 的準確率約 98%）。</p>
+<figure><img src="img/w5/s20.jpg" alt="CNN 用於胸部疾病分類" loading="lazy"><figcaption><b>講義第 23 頁</b>　上：VGG19 骨幹＋自訂的卷積與全連接層；下：不同模型的評估指標表。</figcaption></figure>
+<div class="callout"><b class="h">讀這類高準確率論文時要問的問題</b>準確率 98% 聽起來很棒，但請先檢查：不同類別的影像是否來自不同的醫院或公開資料集？若 COVID‑19 影像都來自某幾家醫院、正常影像來自另一個資料集，模型可能學到的是「醫院／機器的特徵」而非疾病（回想第 1 週的髖部骨折「作弊」案例）。另外也要看是否以「病人」為單位切分訓練與測試集，以及是否有外部驗證。</div>
+<p><b>迴歸</b>（第 24 頁，Acs et al., 2020）：在數位病理中，深度學習可以輸出連續數值，例如預測病人預後、疾病復發、基因突變狀態，或做分級。</p>
+<div class="key"><strong>本節一句話</strong>CNN 用可學習的小卷積核在影像上滑動，產生偵測邊緣、紋理、病變的特徵圖；池化縮小尺寸、ReLU 提供非線性、全連接層做最後判斷。局部共用的卷積核讓它在病灶不論出現在哪裡都能被偵測，加上遷移學習與資料擴增，使它適合資料有限的醫學影像。</div>
+<label class="done"><input type="checkbox" data-done="s3">這一節我讀完了</label>
+</div></section>
+
+<section id="s4"><div class="wrap">
+<h2>4　醫學影像分割：聚焦 U‑Net</h2>
+<h3>4.1　為什麼分割很重要？</h3>
+<p>第 27 頁：</p>
+<ul>
+<li><b>診斷與治療的關鍵</b>：放射治療需要偵測腫瘤邊界；手術規劃需要描出器官；疾病追蹤需要量化病灶。</li>
+<li><b>精細分析</b>：像素／體素層級的細節，比分類或邊界框更精確；可以做體積與形狀分析。</li>
+<li><b>臨床影響</b>：影響預後與治療策略（例如腫瘤生長速度）；比人工描邊提供更一致、可重現的量測。</li>
+</ul>
+<p>常見用途（第 28 頁）：<b>腫瘤分割</b>（腦瘤如膠質瘤與轉移瘤、肺結節、肝臟病灶、乳癌）、<b>器官描繪</b>（心臟 MRI 的心室、CT／MRI 的肝、腎、攝護腺）、<b>顯微病理分割</b>（全切片影像中的細胞核、腺體等組織結構）。</p>
+<figure><img src="img/w5/s24.jpg" alt="分割在各種影像的應用" loading="lazy"><figcaption><b>講義第 27 頁</b>　圖片取自 MedSAM 論文（Ma et al., Nature Communications 2024）：各種模態與部位的分割範例。</figcaption></figure>
+
+<h3>4.2　U‑Net 架構</h3>
+<p><b class="t" data-k="unet">U‑Net</b>（第 29 頁）由 Ronneberger 等人在 2015 年提出，原本用於生物醫學的顯微影像，在 ISBI 細胞追蹤挑戰賽中取得最佳表現。它的形狀像英文字母 U：</p>
+<ul>
+<li><b>編碼器（左半，往下走）</b>：一連串「卷積＋ReLU＋池化」。每次降取樣，特徵圖的數量大約加倍、空間解析度減半。它負責<b>捕捉情境</b>（這是什麼？），和一般分類 CNN 的骨幹類似。</li>
+<li><b>瓶頸（最底部）</b>：解析度最低、特徵最深，包含最多的語意資訊。</li>
+<li><b>解碼器（右半，往上走）</b>：用<b class="t" data-k="upconv">轉置卷積</b>（上卷積）把空間尺寸放大，逐步提升解析度，負責<b>精確定位</b>（在哪裡？）。</li>
+<li><b class="t" data-k="skip">跳躍連接</b>（中間的橫向箭頭）：把編碼器同一層的高解析度特徵，<b>串接</b>到解碼器對應的層。這是 U‑Net 的靈魂。</li>
+</ul>
+<figure><img src="img/w5/s26.jpg" alt="U-Net 架構" loading="lazy"><figcaption><b>講義第 29 頁</b>　藍色方塊是特徵圖，上方數字是通道數（64、128、256、512、1024），左側數字是空間大小；灰色箭頭是「複製並裁切」的跳躍連接。</figcaption></figure>
+<p>原始 U‑Net 的尺寸變化（補充，依原論文）：</p>
+<div class="scroll"><table><thead><tr><th>層級</th><th>編碼器輸出</th><th class="n">通道數</th><th>解碼器（接收跳躍連接）</th></tr></thead><tbody>
+<tr><td>第 1 層</td><td>572 → 568 × 568</td><td class="n">64</td><td>392 → 388 × 388，輸出 2 類的分割圖</td></tr>
+<tr><td>第 2 層</td><td>284 → 280 × 280</td><td class="n">128</td><td>200 → 196 × 196</td></tr>
+<tr><td>第 3 層</td><td>140 → 136 × 136</td><td class="n">256</td><td>104 → 100 × 100</td></tr>
+<tr><td>第 4 層</td><td>68 → 64 × 64</td><td class="n">512</td><td>56 → 52 × 52</td></tr>
+<tr><td>瓶頸</td><td>32 → 28 × 28</td><td class="n">1024</td><td>—</td></tr>
+</tbody></table></div>
+<p class="mini">原始 U‑Net 的卷積不填補，所以每次 3×3 卷積邊長少 2；輸出（388）比輸入（572）小，跳躍連接時要把編碼器的特徵圖「裁切」到相同大小。現在多數實作會加填補，讓輸入輸出大小相同。</p>
+
+<h3>4.3　跳躍連接為什麼重要？</h3>
+<p>第 30 頁的重點：編碼器每次池化都會<mark>丟掉空間細節</mark>（4 個像素只留 1 個）。到了瓶頸，模型知道「這裡有腫瘤」，但已經不太知道「邊界的確切位置」。跳躍連接把每一層池化前的高解析度特徵直接送到解碼器，解碼器就能同時使用「深層的語意」（是什麼）和「淺層的細節」（精確在哪裡），逐步精煉出高解析度的分割遮罩。</p>
+<figure><img src="img/w5/s27.jpg" alt="編碼器、瓶頸、解碼器與跳躍連接" loading="lazy"><figcaption><b>講義第 30 頁</b>　右下圖例：藍箭頭＝3×3 卷積＋ReLU；灰＝複製並裁切；紅＝2×2 最大池化；綠＝2×2 上卷積；青＝1×1 卷積。</figcaption></figure>
+
+<h3>4.4　U‑Net 在醫學分割的優勢</h3>
+<p>第 31 頁：</p>
+<ul>
+<li><b>資料少也能訓練</b>：醫學影像資料集通常很小，U‑Net 可以在相對少的影像上有效訓練（原論文的電子顯微鏡分割只用了約 30 張訓練影像），大量的資料擴增是標準做法。</li>
+<li><b>穩健的特徵定位</b>：跳躍連接保留池化時失去的空間資訊，有助於區分細微的邊界（腫瘤邊緣、器官交界）。</li>
+<li><b>2D vs. 3D U‑Net</b>：2D 版本逐張切片獨立處理，GPU 記憶體有限時適用；3D 版本能捕捉體積的上下文，但更耗記憶體。</li>
+</ul>
+
+<h3>4.5　損失函數與評估指標</h3>
+<p>第 32 頁：</p>
+<p><b>交叉熵損失</b>（逐像素分類）：</p>
+$$\mathcal{L}_{\text{CE}}=-\frac{1}{N}\sum_{i=1}^{N}\big[g_i\ln p_i+(1-g_i)\ln(1-p_i)\big]$$
+<p>\(g_i\) 是第 i 個像素的真實標籤（0 或 1），\(p_i\) 是模型預測的機率。這就是把每一個像素當成一個二元分類問題（和第 2 週的 NSP 損失、邏輯斯迴歸的式子相同）。</p>
+<p><b class="t" data-k="dice">Dice 係數</b>與 Dice 損失（P 為預測遮罩、G 為真實遮罩）：</p>
+$$\text{Dice}(P,G)=\frac{2\sum_i p_i g_i}{\sum_i p_i+\sum_i g_i},\qquad \mathcal{L}_{\text{Dice}}=1-\text{Dice}(P,G)$$
+<p>Dice 衡量預測與真實區域的<b>重疊程度</b>：0 代表完全沒重疊，1 代表完全吻合。講義指出 Dice 損失<mark>對類別不平衡很穩健</mark>，在器官與腫瘤分割中廣泛使用。原因是：一張 CT 中腫瘤可能只佔 0.1% 的像素，若用交叉熵，模型把全部像素都猜「背景」就能得到 99.9% 的正確率；Dice 只看前景的重疊，這種偷懶的策略會得到 Dice＝0。</p>
+<p><b>複合損失</b>：實務上常把交叉熵與 Dice 合併，同時兼顧區域重疊與逐像素的正確性。</p>
+<div class="widget" id="diceW">
+<h4>互動：親手算 Dice 與 IoU</h4>
+<p class="sub">紅框格子是「真實的腫瘤」（醫師標註）。點格子切換模型的預測（藍色＝預測為腫瘤）。下方即時計算 Dice、IoU、敏感度、特異度與像素正確率。</p>
+<div class="grid2" style="align-items:start"><div id="dGrid"></div><div id="dOut"></div></div>
+<div class="btns"><button type="button" id="dAll0">全部預測為背景</button><button type="button" id="dPerfect">完美預測</button><button type="button" id="dShift">往右偏一格</button><button type="button" id="dOver">預測過大</button></div>
+</div>
+<div class="supp"><strong>Dice 與 IoU 的關係</strong><b class="t" data-k="iou">IoU</b>（交集除以聯集，又稱 Jaccard 指數）＝|P∩G|／|P∪G|。兩者一一對應：Dice＝2·IoU／(1＋IoU)，所以 Dice 總是大於或等於 IoU（例如 IoU＝0.5 時 Dice＝0.67）。看論文時要注意作者報告的是哪一個。流病讀者可以這樣記：對二元遮罩而言，Dice 等於把每個像素當成一次判斷時的 F1 分數（PPV 與敏感度的調和平均）。</div>
+
+<h3>4.6　最新變形：nnU‑Net 與 MedSAM</h3>
+<p>第 33 頁：</p>
+<ul>
+<li><b class="t" data-k="nnunet">nnU‑Net</b>：一個能<mark>自我設定</mark>的 U‑Net 框架，根據資料集的特性（影像大小、體素間距、模態）自動決定網路架構、前處理與超參數，在多項分割挑戰賽中表現頂尖（Isensee et al., Nature Methods 2021）。它的啟示是：很多時候勝負不在新架構，而在把前處理與訓練細節做對。</li>
+<li><b class="t" data-k="medsam">MedSAM</b>：把 Meta 的「Segment Anything Model」（SAM）改造到醫學影像，使用大規模預訓練的影像嵌入，加上<b>以提示詞為基礎</b>的分割（例如使用者畫一個框框住病灶，模型就分割框內的結構）。它提供少樣本或零樣本處理新任務的能力。</li>
+<li><b>共同點</b>：兩者都建立在 U‑Net 的「編碼器－解碼器＋跳躍連接」典範上；持續的改進目標是自動調參與更廣泛的泛化能力。</li>
+</ul>
+<figure><img src="img/w5/s30.jpg" alt="nnU-Net 與 MedSAM" loading="lazy"><figcaption><b>講義第 33 頁</b>　上：nnU‑Net 的自動設定流程；下：MedSAM 的影像編碼器、提示編碼器（邊界框）與遮罩解碼器。</figcaption></figure>
+
+<h3>4.7　U‑Net 也能做對位與增強</h3>
+<p><b>影像對位</b>（第 34 頁，Guo 2019 MIT 博士論文）：輸入一張「移動影像」M 和一張「固定影像」F，U‑Net 型的網路 \(g_\theta(F,M)\) 輸出一個<b>形變場</b> \(\phi\)（每個像素該往哪裡移），經空間轉換得到對齊後的影像 \(M(\phi)\)。損失函數：</p>
+$$\mathcal{L}(F,M,\phi)=\mathcal{L}_{\text{sim}}\big(F,M(\phi)\big)+\lambda\,\mathcal{L}_{\text{smooth}}(\phi)$$
+<p>第一項要求對齊後與固定影像相似，第二項要求形變場平滑（避免不合解剖的扭曲），\(\lambda\) 平衡兩者。這是<b>非監督式</b>學習：不需要人工標註對應點。</p>
+<p><b>影像增強</b>（第 35 頁，Lan &amp; Zhang 2020）：用帶有注意力機制的殘差 U‑Net，即時去除超音波影像的斑點雜訊（speckle）。</p>
+<div class="pair">
+<figure><img src="img/w5/s31.jpg" alt="U-Net 用於影像對位" loading="lazy"><figcaption><b>講義第 34 頁</b>　移動影像與固定影像 → 網路 → 形變場 → 對齊後的影像。</figcaption></figure>
+<figure><img src="img/w5/s32.jpg" alt="U-Net 用於影像增強" loading="lazy"><figcaption><b>講義第 35 頁</b>　含雜訊的超音波影像 → 殘差 U‑Net → 去雜訊影像。</figcaption></figure>
+</div>
+<div class="key"><strong>本節一句話</strong>U‑Net＝編碼器抓「是什麼」、解碼器找「在哪裡」，跳躍連接把被池化丟掉的細節送回來；用 Dice 損失處理前景極少的不平衡問題，nnU‑Net 自動調好一切設定，MedSAM 則加入提示詞做通用分割。</div>
+<label class="done"><input type="checkbox" data-done="s4">這一節我讀完了</label>
+</div></section>
+
+<section id="s5"><div class="wrap">
+<h2>5　把 CNN 用在醫學分割：實務與未來方向</h2>
+<h3>5.1　前處理與資料準備</h3>
+<p>第 38 頁：</p>
+<ul>
+<li><b>資料清理</b>：去除假影（例如動作、雜訊）；正規化與標準化（強度縮放）。</li>
+<li><b class="t" data-k="augment">資料擴增</b>：翻轉、旋轉、彈性形變；強度變化（亮度、對比）。目的是用有限的資料模擬真實世界的變異，減少過度擬合。</li>
+<li><b>處理類別不平衡</b>：過採樣或欠採樣；特殊損失函數，例如 <b class="t" data-k="focal">focal loss</b>（降低容易分類樣本的權重，讓模型專注在困難樣本）。</li>
+</ul>
+<p class="note">擴增要符合醫學常識：胸部 X 光左右翻轉會讓心臟跑到右邊，可能不合理；病理切片旋轉 90 度則沒問題。擴增前要想清楚哪些變化在真實世界中可能發生。</p>
+<figure><img src="img/w5/s35.jpg" alt="前處理與資料準備" loading="lazy"><figcaption><b>講義第 38 頁</b>　右上：有動作假影的影像；中：旋轉、翻轉等擴增；下：類別不平衡的長條圖。</figcaption></figure>
+<h3>5.2　訓練與評估策略</h3>
+<p>第 39 頁：</p>
+<ul>
+<li><b>切分方式</b>：訓練／驗證／測試集；小資料集用 <b class="t" data-k="kfold">k 折交叉驗證</b>（把資料分成 k 份，輪流用其中一份當驗證、其餘當訓練，最後平均 k 次的結果）。</li>
+<li><b>指標</b>：Dice 與 IoU 衡量分割重疊；敏感度與特異度衡量二元結果。</li>
+<li><b>臨床醫師在迴圈中</b>：目視檢查很重要；反覆回饋以精煉模型（和第 2 週的人機評估迴圈相同）。</li>
+</ul>
+<figure><img src="img/w5/s36.jpg" alt="訓練與評估策略" loading="lazy"><figcaption><b>講義第 39 頁</b>　右：scikit‑learn 的交叉驗證示意——先保留最終測試集，其餘資料做 5 折交叉驗證找參數，最後才在測試集上評估一次。</figcaption></figure>
+<div class="callout"><b class="h">最常見、也最致命的錯誤：資料洩漏</b><ul style="margin:6px 0 0">
+<li><b>以病人為單位切分</b>：同一位病人的多張切片或多次檢查，必須全部落在同一個集合。若把同一病人的切片同時放在訓練與測試集，模型等於「看過考題」，表現會被嚴重高估。</li>
+<li><b>測試集只用一次</b>：所有調參、選模型都只能用驗證集；反覆用測試集挑模型，測試結果就不再是無偏估計。</li>
+<li><b>外部驗證</b>：用另一家醫院、另一種機器的資料測試，才能知道模型能否泛化——這是第 6 週的主題。</li>
+</ul></div>
+<h3>5.3　下一步：聯邦學習</h3>
+<p>第 37 頁：<b class="t" data-k="fedlearn">聯邦學習</b>是解決多家醫院之間資料無法共享的方案：<mark>資料留在各家醫院，只傳送模型參數（或更新量）到中央彙整</mark>，再把彙整後的模型發回各院繼續訓練。</p>
+<ul>
+<li><b>好處</b>：保護隱私、有效擴大資料量（等於用了所有醫院的資料訓練）。</li>
+<li><b>挑戰</b>：通訊成本；資料異質性（各醫院的病人族群、機器、標註習慣不同，模型可能難以收斂或對某些醫院表現較差）。</li>
+<li>講義鼓勵思考：聯邦學習如何能提升模型在不同病人族群間的泛化能力。</li>
+</ul>
+<p class="mini">補充：最基本的演算法 FedAvg（McMahan et al., 2017）讓各院在本地訓練幾輪後，依各院樣本數加權平均模型參數。對流病研究者來說，這和多中心研究的「分散式分析」（各中心各自跑模型、只回傳彙總統計量）概念相近。</p>
+<h3>5.4　結論（第 40 頁）</h3>
+<ul>
+<li><b>醫學影像概觀</b>：多樣的模態（X 光、CT、MRI、超音波、病理）；五種 AI 任務（分類、迴歸、分割、對位、增強）。</li>
+<li><b>深度學習基礎</b>：CNN 的卷積與池化；編碼器－解碼器結構（U‑Net）。</li>
+<li><b>分割與 U‑Net</b>：對精確描繪腫瘤與器官很關鍵；跳躍連接、專門的損失函數（Dice）。</li>
+<li><b>實務考量</b>：資料前處理、擴增、處理不平衡；訓練策略、評估指標、臨床醫師在迴圈中驗證。</li>
+<li><b>展望</b>：穩健性、可解釋性與泛化能力的持續進步。</li>
+</ul>
+<div class="key"><strong>本節一句話</strong>好的醫學影像模型＝合理的前處理與擴增＋處理類別不平衡＋以病人為單位的切分與外部驗證＋醫師參與的評估；聯邦學習讓多家醫院不分享原始資料也能共同訓練。</div>
+<label class="done"><input type="checkbox" data-done="s5">這一節我讀完了</label>
+</div></section>
+
+<section id="s6"><div class="wrap">
+<h2>重點回顧：翻開卡片考考自己</h2>
+<div class="recap">
+<button class="flip" type="button"><div class="in"><div class="f"><b>所有成像的共同原理？</b><span>點我翻面</span></div><div class="b">發射／穿透一種波，量測衰減、反射或散射，再反推內部結構——一個逆問題。X 光：I＝I₀·e^(−μd)。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>CT、MRI、PET 各看什麼？</b><span>點我翻面</span></div><div class="b">CT：組織密度（HU），3D；MRI：質子訊號，軟組織對比佳、無輻射；PET：示蹤劑代謝活性，用於腫瘤分期。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>五種影像 AI 任務？</b><span>點我翻面</span></div><div class="b">分類（有無病）、迴歸（體積等連續值）、分割（逐像素遮罩）、對位（對齊影像）、增強（去雜訊、提升品質）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>卷積在做什麼？</b><span>點我翻面</span></div><div class="b">小視窗在影像上滑動，視窗內像素與卷積核相乘加總，得到特徵圖；卷積核是學出來的。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>輸出大小公式？</b><span>點我翻面</span></div><div class="b">⌊(W − K + 2P)/S⌋ + 1。例如 32、3×3、填補 1、步幅 1 → 32；2×2 最大池化步幅 2 → 減半。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>CNN 適合醫學影像的理由？</b><span>點我翻面</span></div><div class="b">局部感受野與權重共用（病灶在哪都能偵測）、階層式特徵、遷移學習與資料擴增讓小資料也可行。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>U‑Net 的三個部分？</b><span>點我翻面</span></div><div class="b">編碼器（下採樣抓情境）、解碼器（上採樣做定位）、跳躍連接（把高解析度細節送回解碼器）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>為什麼分割常用 Dice 損失？</b><span>點我翻面</span></div><div class="b">前景（腫瘤）像素極少，交叉熵下全猜背景也有高正確率；Dice 只看前景重疊，全猜背景得 0。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>nnU‑Net vs. MedSAM？</b><span>點我翻面</span></div><div class="b">nnU‑Net 自動設定架構與超參數；MedSAM 以大型預訓練加上提示（如邊界框）做通用、少樣本分割。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>聯邦學習的好處與挑戰？</b><span>點我翻面</span></div><div class="b">資料不出院、保護隱私、擴大有效樣本；但有通訊成本與各院資料異質性的問題。</div></div></button>
+</div>
+<label class="done"><input type="checkbox" data-done="s6">重點回顧完成</label>
+</div></section>
+
+<section id="s7"><div class="wrap">
+<h2>名詞表</h2>
+<p>本週出現的名詞，依出現順序排列。可輸入中文或英文搜尋。</p>
+<input class="gs" id="gs" type="search" placeholder="搜尋名詞，例如：卷積、Dice、U-Net" aria-label="搜尋名詞">
+<div class="gl" id="gl"></div>
+</div></section>
+
+<section id="s8"><div class="wrap">
+<h2>自我測驗：15 題選擇題</h2>
+<p>每題選一個答案，選完會立刻顯示對錯與解析。</p>
+<div id="quiz"></div>
+<div class="score"><span id="sc">已作答 0／15　答對 0 題</span><button type="button" id="reset">重新作答</button></div>
+</div></section>
+<footer><div class="wrap">本週依哈佛 AIM 2 第 5 講投影片（Grey Kuling）改寫；標示「補充」的段落為依原始論文或通用知識補充的內容；互動工具中的數值為教學示意。投影片截圖版權屬原作者，僅供個人學習。</div></footer>

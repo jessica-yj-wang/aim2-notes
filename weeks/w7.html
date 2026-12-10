@@ -1,0 +1,342 @@
+<header class="hero">
+  <div class="wrap">
+    <small>Harvard BMIF 203 / BMI 702 · AIM 2：醫學人工智慧 II · 2026 春季 · 第 7 週（講者：Marinka Zitnik）</small>
+    <h1>第 7 週　打開黑盒子：可解釋性、Shapley 值與演算法公平性</h1>
+    <p>原講義主題：醫療 AI 的可解釋性、特徵重要性與 Shapley 值、生醫 AI 的偏誤與公平性、機制可解釋性入門。模型很準還不夠——我們需要知道它「為什麼」這樣判斷、能不能信任它，以及它對不同族群是否一樣公平。對流病研究者來說，這一週有大量熟悉的概念：校準、PPV、偽陽性率、干擾與反事實。</p>
+    <nav class="map" style="--n:5" aria-label="本章路線圖">
+      <a class="stop" href="#s1"><i>1</i><b>可信賴 AI</b><span>為何要理解模型</span></a>
+      <a class="stop" href="#s2"><i>2</i><b>局部解釋</b><span>LIME、SHAP、IG、反事實</span></a>
+      <a class="stop" href="#s3"><i>3</i><b>全域解釋</b><span>TCAV、模型蒸餾</span></a>
+      <a class="stop" href="#s4"><i>4</i><b>公平性的定義</b><span>校準 vs. 錯誤率平衡</span></a>
+      <a class="stop" href="#s5"><i>5</i><b>公平 AI 的框架</b><span>個人公平、群體公平</span></a>
+    </nav>
+  </div>
+</header>
+
+<section id="s0"><div class="wrap">
+<h2>本章導讀</h2>
+<p class="lead">第 6 週提醒我們：熱圖顯示的是敏感度，不是因果。這一週系統性地整理「解釋」有哪些方法、各自回答什麼問題，再進入另一個同樣關鍵的議題——<mark>公平性：同一個模型，對不同族群是否「一樣好」？而「一樣好」到底該怎麼定義？</mark></p>
+<h3>本週課程事項（講義第 2 頁）</h3>
+<p>3 月 25 日前完成第 8 週閱讀測驗與 GitHub 提交檢查，並確認期中報告時段。下週是閱讀週，沒有上課也沒有 office hours。</p>
+<h3>讀完這一章，你應該能夠……</h3>
+<ol>
+<li>說明可信賴 AI 的內涵，以及模型理解對除錯、偏誤偵測、補救、決定是否信任、上線審查的用途。</li>
+<li>區分「本身可解釋的模型」與「事後解釋」，以及局部解釋與全域解釋。</li>
+<li>說明 LIME、SHAP（Shapley 值）、Integrated Gradients、原型解釋、反事實解釋的原理，並能手算一個簡單的 Shapley 值。</li>
+<li>說明 SP‑LIME、TCAV、模型蒸餾如何提供全域解釋。</li>
+<li>比較各種公平性定義（無知、群體公平、校準、錯誤率平衡、表徵、反事實、個人公平）及其優缺點，並解釋「不可能定理」。</li>
+<li>描述公平 AI 的三方框架與三種介入時機（前處理、訓練中、後處理）。</li>
+<li>認識機制可解釋性的基本概念（講義未展開，本頁補充）。</li>
+</ol>
+<div class="callout"><b class="h">關於講義範圍</b>講義標題列出「Shapley 值」與「機制可解釋性入門」，但 PDF 中 Shapley 值只在第 24 頁以 SHAP 的一段說明帶過，機制可解釋性則沒有對應投影片。本頁在第 2.3 節補充 Shapley 值的定義與手算練習，在第 6 節補充機制可解釋性，並標示為補充。</div>
+<label class="done"><input type="checkbox" data-done="s0">這一節我讀完了</label>
+</div></section>
+
+<section id="s1"><div class="wrap">
+<h2>1　可信賴的機器學習：為什麼要理解模型？</h2>
+<h3>1.1　可信賴 ML</h3>
+<p>第 4 頁：機器學習模型越來越多被部署到真實世界，確保它們行為負責、值得信任非常關鍵。我們希望模型<mark>不只準確，還要可解釋、公平、保護隱私、有因果基礎、穩健</mark>。這整個研究領域稱為<b class="t" data-k="trustml">可信賴 ML</b>。第 5 頁強調：在醫療、司法、金融這類高風險決策的領域，理解模型絕對必要。</p>
+<h3>1.2　理解模型的五種用途</h3>
+<p>第 6–10 頁用五個例子說明（改編自 Hima Lakkaraju 的教材）：</p>
+<table class="stack"><thead><tr><th>用途</th><th>例子</th></tr></thead><tbody>
+<tr><td><b>除錯</b></td><td>模型把一張狼的照片判成「哈士奇」，解釋顯示它看的是背景的雪——「模型依賴錯誤的特徵，我要修正它！」</td></tr>
+<tr><td><b>偵測偏誤</b></td><td>保釋預測模型使用了種族與性別——「這個預測有偏誤！」</td></tr>
+<tr><td><b>提供補救</b></td><td>貸款被拒的人得到「年薪增加 5 萬、接下來 3 個月按時繳卡費就能通過」——知道自己可以怎麼做</td></tr>
+<tr><td><b>決定是否信任</b></td><td>模型對男性病人用「感冒且咳嗽 → 生病」，對女性病人卻用「病歷號碼 &gt; 200 → 生病」——醫師：「這個模型對女性用的是無關特徵，我不該信任它對女性的預測。」</td></tr>
+<tr><td><b>上線前審查</b></td><td>同上的模型，監管者：「它對女性次族群使用無關特徵，不能核准！」</td></tr>
+</tbody></table>
+<figure><img src="img/w7/s9.jpg" alt="理解模型幫助決定是否信任" loading="lazy"><figcaption><b>講義第 9 頁</b>　模型對女性使用「病歷號碼」這種無關特徵做判斷。</figcaption></figure>
+<p>第 11 頁整理<b>利害關係人</b>：終端使用者（例如貸款申請人、病人）、決策者（醫師、法官）、監管機關（FDA、歐盟執委會）、研究者與工程師。</p>
+<h3>1.3　兩條路：本身可解釋 vs. 事後解釋</h3>
+<p><b>路線一：建立<b class="t" data-k="intrinsic">本身可解釋的模型</b></b>（第 12 頁）：決策規則、線性迴歸、決策樹。講義引用 Cynthia Rudin（<i>Nature Machine Intelligence</i> 2019）的著名主張：<mark>高風險決策不要再去解釋黑盒子，直接用可解釋的模型</mark>。她的例子：一張哈士奇照片的顯著圖，分別解釋「為什麼是哈士奇」和「為什麼是長笛」，兩張熱圖幾乎一模一樣——顯著圖只告訴你模型在「看哪裡」，沒告訴你「為什麼」。</p>
+<figure><img src="img/w7/s12.jpg" alt="本身可解釋的模型與顯著圖的限制" loading="lazy"><figcaption><b>講義第 12 頁</b>　上：線性迴歸、決策樹、決策規則；下：同一張影像對兩個不同類別的顯著圖幾乎相同。</figcaption></figure>
+<p><b>路線二：事後解釋已建好的模型</b>（第 13–14 頁）：可解釋的模型不一定夠準，複雜模型可能更準；這種「可解釋性與準確度的取捨」以及黑盒子模型的普及，迫使我們依賴<b class="t" data-k="posthoc">事後解釋</b>。</p>
+<div class="callout"><b class="h">流病研究者的天然優勢</b>你熟悉的邏輯斯迴歸、Cox 模型就是本身可解釋的模型：每個係數有明確意義（勝算比、風險比）。在很多臨床預測問題上，經過仔細特徵工程的迴歸模型和複雜模型表現差不多——這時 Rudin 的建議就很值得考慮。</div>
+<label class="done"><input type="checkbox" data-done="s1">這一節我讀完了</label>
+</div></section>
+
+<section id="s2"><div class="wrap">
+<h2>2　解釋 AI 的預測：局部解釋方法</h2>
+<h3>2.1　什麼是解釋？</h3>
+<p>第 16–17 頁：<b class="t" data-k="xai">可解釋 AI</b>是「為一個（複雜的）模型的行為，提供終端使用者可理解的描述」的一組方法。一個好的解釋必須同時是：</p>
+<ul>
+<li><b class="t" data-k="faithful">忠實的</b>：真實反映模型的行為（對分類器負責）。</li>
+<li><b>可理解的</b>：使用者看得懂（對人負責）。</li>
+</ul>
+<p>兩者常常互相拉扯：越忠實可能越複雜、越難懂。</p>
+<h3>2.2　局部 vs. 全域</h3>
+<p>第 18–19 頁：</p>
+<table class="stack"><thead><tr><th></th><th><b class="t" data-k="localexp">局部解釋</b></th><th>全域解釋</th></tr></thead><tbody>
+<tr><td>解釋對象</td><td>單一筆預測</td><td>模型的整體行為</td></tr>
+<tr><td>能發現</td><td>某個個案附近的偏誤</td><td>影響較大次族群的整體偏誤</td></tr>
+<tr><td>用來審查</td><td>個別預測是否基於正確理由</td><td>模型整體是否適合部署</td></tr>
+<tr><td>方法</td><td>特徵重要性評分、Integrated Gradients、原型解釋、反事實</td><td>彙整局部解釋、以表徵為基礎的解釋、模型蒸餾</td></tr>
+</tbody></table>
+
+<h3>2.3　特徵重要性：LIME 與 SHAP</h3>
+<p><b class="t" data-k="lime">LIME</b>（Ribeiro et al., 2016，第 20–24 頁）的五個步驟：</p>
+<ol>
+<li>在要解釋的個案 \(x_i\) 附近取樣許多點（把特徵稍微擾動）。</li>
+<li>用黑盒子模型預測每個樣本的標籤。</li>
+<li>依與 \(x_i\) 的距離給樣本加權（越近越重要）。</li>
+<li>在加權樣本上學一個簡單的線性模型。</li>
+<li>用這個線性模型解釋 \(x_i\)：係數就是各特徵在這附近的重要性。</li>
+</ol>
+<p>直覺：黑盒子的決策邊界整體可能很彎曲，但<mark>放大到一個點附近，它近似一條直線</mark>。</p>
+<figure><img src="img/w7/s23.jpg" alt="LIME 的步驟" loading="lazy"><figcaption><b>講義第 23 頁</b>　粉藍兩色是黑盒子的複雜決策區域；紅色十字是要解釋的個案；虛線是 LIME 學到的局部線性邊界。</figcaption></figure>
+<p>另一個輸出特徵重要性的熱門方法是 <b class="t" data-k="shap">SHAP</b>（Lundberg &amp; Lee, 2017）：以賽局理論為基礎，為每個特徵指定一個重要性值。<mark>SHAP 值為正的特徵把預測往上推，為負的往下拉；絕對值大小代表影響的強弱</mark>（第 24 頁）。</p>
+<div class="supp"><strong>補充：Shapley 值到底是什麼？</strong>
+<p>Shapley 值來自合作賽局理論（Lloyd Shapley，1953；2012 年諾貝爾經濟學獎得主）。想像幾位玩家合作贏得一筆獎金，要怎麼公平分配？Shapley 的答案是：<b>把每一種玩家加入的順序都試一遍，計算每位玩家在加入時帶來的「邊際貢獻」，再取平均。</b></p>
+<p>在機器學習中，「玩家」是特徵，「獎金」是這筆預測值與平均預測值的差。特徵 \(i\) 的 Shapley 值為：</p>
+$$\phi_i=\sum_{S\subseteq N\setminus\{i\}}\frac{|S|!\,(|N|-|S|-1)!}{|N|!}\Big[v(S\cup\{i\})-v(S)\Big]$$
+<p>\(N\) 是所有特徵，\(S\) 是不含 \(i\) 的特徵子集，\(v(S)\) 是「只知道 \(S\) 這些特徵時」模型的預測。前面的分數就是「在所有加入順序中，恰好在 \(S\) 之後加入」的比例。</p>
+<p style="margin:0">它滿足幾個好性質，最重要的是<b>效率性</b>：所有特徵的 Shapley 值加總，剛好等於這筆預測減去基準（平均）預測。也就是說，預測被「完整地」分配到每個特徵上。限制：特徵相關時，「拿掉一個特徵」要怎麼模擬（用邊際分布還是條件分布）會影響結果；而且 Shapley 值描述的是模型的行為，不是因果效應。</p></div>
+<div class="widget" id="shapW">
+<h4>互動：手算三個特徵的 Shapley 值</h4>
+<p class="sub">一個<b>示意的</b>心血管風險模型，三個特徵：年齡（65 歲）、收縮壓（160）、LDL（190）。v(S) 是只知道某些特徵時的預測 10 年風險（%）。可以修改表中的數字，看 Shapley 值如何改變。</p>
+<div class="grid2" style="align-items:start"><div id="shapTbl"></div><div id="shapOut"></div></div>
+</div>
+
+<h3>2.4　Integrated Gradients（積分梯度）</h3>
+<p>第 26–31 頁（Sundararajan et al., ICML 2017）：<b class="t" data-k="ig">IG</b> 是給深度神經網路用的解釋方法，找出對預測貢獻最大的特徵。優點：可用於任何可微分的模型（影像、文字、結構化資料）；不需要修改原本的模型。</p>
+<p>它建立在兩個公理上：</p>
+<ul>
+<li><b>敏感性</b>：如果某個特徵改變會讓輸出改變，它就應該得到非零的歸因；完全不影響輸出的特徵歸因為零。</li>
+<li><b>實作不變性</b>：兩個「功能等價」的模型（對所有輸入輸出都相同，即使內部實作完全不同），對同一個輸入應該得到相同的歸因。</li>
+</ul>
+<p>計算步驟（以影像分類為例，「這是一隻貓！」）：</p>
+<ol>
+<li><b>選一個基準</b>：例如全黑影像（所有像素為 0）、全白影像或隨機影像——一個「預測中立」的起點。</li>
+<li><b>線性內插</b>：在基準與原始影像之間產生一連串影像，用小步長 α 從 0 走到 1（影像逐漸變亮）。</li>
+<li><b>計算梯度</b>：每張內插影像上，模型預測對每個像素的梯度。</li>
+<li><b>平均梯度</b>（數值積分，所以叫「積分梯度」）。</li>
+<li><b>縮放</b>：乘上（原始輸入 − 基準），讓歸因單位一致，再畫在影像上。</li>
+</ol>
+<p class="mini">補充（原論文公式）：\(\text{IG}_i(x)=(x_i-x'_i)\int_0^1\frac{\partial F\big(x'+\alpha(x-x')\big)}{\partial x_i}d\alpha\)，\(x'\) 是基準。它滿足<b>完整性</b>：所有特徵的 IG 加總等於 \(F(x)-F(x')\)，和 Shapley 值的效率性是同一種精神。基準的選擇會大幅影響結果（講義引用的 Distill 文章專門討論這點）。</p>
+<figure><img src="img/w7/s29.jpg" alt="IG 的線性內插" loading="lazy"><figcaption><b>講義第 29 頁</b>　從全黑基準（α＝0）逐漸內插到原始影像（α＝1）。</figcaption></figure>
+
+<h3>2.5　原型與範例解釋</h3>
+<p>第 33 頁：用範例（合成的或真實的）來解釋個別預測。</p>
+<ul>
+<li><b class="t" data-k="influence">影響函數</b>（Koh &amp; Liang, 2017）：找出訓練集中對某個測試預測「最負責」的那些訓練樣本。直覺是「如果把這筆訓練資料拿掉，這個預測會改變多少？」</li>
+<li><b>激活最大化</b>（Erhan et al., 2009）：找出（或合成）能讓某個神經元最強烈激活的範例，看出這個神經元在偵測什麼。</li>
+</ul>
+<p><b>時間序列的原型解釋：TimeX</b>（Zitnik 實驗室，NeurIPS 2023，第 34–37 頁）。時間序列（例如心電圖、加護病房生理訊號）特別難解釋：</p>
+<ul>
+<li>不像影像或文字，<b>肉眼不易解讀</b>：雜訊多、資訊密集。</li>
+<li><b>時間樣式</b>只有在看一段時間或長期行為時才看得出來。</li>
+<li><b>擾動很重要</b>：把某個時間點設為 0 並不等於「忽略」它，時間上的相依也不能忽略。</li>
+</ul>
+<p>既有的時間序列解釋器（如 Dynamask）有三個問題：連續擾動可能扭曲樣本的形狀；只給單一個案的解釋，無法跨樣本連結樣式；事後方法缺乏忠實度與穩定性。理想的時間序列解釋應該：時間上連貫、容易看懂；找出預測訊號的位置與底層樣式；能跨樣本連結。</p>
+<p>TimeX 的做法：訓練一個<b>替代模型</b>模仿預訓練好的時間序列模型；在遮罩樣本上推論；以<b>模型行為一致性</b>在潛在空間層級強制忠實；學到一個彈性的「解釋潛在空間」，其中的<b>地標</b>把空間切成可解釋的時間樣式（例如某種心電圖波形）。</p>
+<figure><img src="img/w7/s37.jpg" alt="TimeX 的地標" loading="lazy"><figcaption><b>講義第 37 頁</b>　解釋的潛在空間：每個地標（紅點）對應一種有意義的生理訊號樣式。</figcaption></figure>
+
+<h3>2.6　反事實解釋</h3>
+<p>第 39–41 頁：<b class="t" data-k="counterfactual">反事實解釋</b>回答的問題是——<mark>哪些特徵要改變、改變多少，才能翻轉模型的預測？</mark></p>
+<ul>
+<li>影像例子（Goyal et al., 2019）：模型把一張鳥的照片判為「冠海雀」。如果把喙的區域換成另一張「紅臉鸕鶿」照片的對應區域，預測就會翻轉——告訴你模型是靠喙來分辨這兩種鳥。</li>
+<li>貸款例子：反事實生成演算法給出「補救方案」：年薪增加 5 萬、按時繳卡費 3 個月。</li>
+<li>各方法的差異在於：<b>如何在多個候選反事實中挑選</b>（改最少？最容易做到？最符合現實？），以及<b>需要多少模型存取權限</b>（只需要輸入輸出，還是需要梯度）。</li>
+</ul>
+<div class="widget" id="cfW">
+<h4>互動：最小的反事實</h4>
+<p class="sub">一個<b>示意的</b>邏輯斯迴歸糖尿病風險模型：logit＝−9.5＋0.9×HbA1c(%)＋0.08×BMI＋0.03×年齡。風險 ≥ 50% 判為「高風險」。調整特徵，看看要改變多少才能翻轉判定。</p>
+<div class="grid2">
+<label class="mini">HbA1c＝<b id="cfA">7.0</b>%<input type="range" id="cfAr" min="4.5" max="11" step="0.1" value="7"></label>
+<label class="mini">BMI＝<b id="cfB">30</b><input type="range" id="cfBr" min="18" max="45" step="0.5" value="30"></label>
+<label class="mini">年齡＝<b id="cfC">55</b><input type="range" id="cfCr" min="20" max="90" step="1" value="55"></label>
+</div>
+<div id="cfOut"></div>
+</div>
+<div class="callout"><b class="h">提醒：反事實解釋 ≠ 因果建議</b>「把 BMI 降到 X 就不是高風險」只說明<b>模型</b>的行為；真實世界中減重是否降低糖尿病風險、降多少，要靠因果推論與臨床研究。若模型用了「年齡」這種不可改變的特徵，或用了只是結果標記（例如開立某檢查）的特徵，反事實建議可能毫無意義。</div>
+<label class="done"><input type="checkbox" data-done="s2">這一節我讀完了</label>
+</div></section>
+
+<section id="s3"><div class="wrap">
+<h2>3　全域解釋方法</h2>
+<h3>3.1　從局部解釋組合出全域：SP‑LIME</h3>
+<p>第 44 頁：LIME 一次只解釋一筆預測，我們不可能檢查全部的解釋。所以挑 k 個解釋給使用者看，這 k 個要：</p>
+<ul>
+<li><b>有代表性</b>：能概括模型的整體行為。</li>
+<li><b>多樣</b>：彼此不重複。</li>
+</ul>
+<p>SP‑LIME 用次模最佳化（submodular optimization），以貪婪法挑出 k 個解釋。</p>
+<h3>3.2　以表徵為基礎的解釋：TCAV</h3>
+<p>第 46–47 頁（Kim et al., 2018）：一張斑馬照片被判為「斑馬（0.97）」，我們想問的是——<mark>「條紋」這個<b>概念</b>對這個預測有多重要？</mark></p>
+<p><b class="t" data-k="tcav">TCAV</b>（以概念激活向量做測試）的步驟：</p>
+<ol>
+<li>收集代表概念「條紋」的範例圖片，以及一組隨機圖片。</li>
+<li>把兩組圖片送進網路，取某一層的激活值，訓練一個線性分類器把兩組分開。</li>
+<li>垂直於決策邊界的向量，就是「條紋」這個概念的方向（概念激活向量，CAV）。</li>
+<li>計算模型輸出沿著這個方向的方向導數：如果往「更多條紋」的方向移動會讓「斑馬」的分數上升，代表條紋對這個預測重要。TCAV 分數＝在一類影像中，方向導數為正的比例。</li>
+</ol>
+<p>醫療上的意義：可以問「模型判斷糖尿病視網膜病變時，有沒有用到『微血管瘤』這個概念？」——用醫師熟悉的概念而不是像素來解釋。</p>
+<figure><img src="img/w7/s47.jpg" alt="TCAV" loading="lazy"><figcaption><b>講義第 47 頁</b>　左：概念「條紋」範例與隨機範例；右：在激活空間中學到概念方向，並計算對預測的方向導數。</figcaption></figure>
+<h3>3.3　模型蒸餾</h3>
+<p>第 49–52 頁：<b class="t" data-k="distill">模型蒸餾</b>是訓練一個<b>簡單、可解釋</b>的模型，讓它最佳化地<mark>模仿黑盒子模型的預測</mark>（注意：模仿的是黑盒子的預測，不是真實標籤）。學生模型可以是：</p>
+<ul>
+<li><b>決策樹</b>（Bastani et al., 2019）</li>
+<li><b>決策集合</b>（一組 if‑then 規則，Lakkaraju et al., 2019）</li>
+<li><b class="t" data-k="gam">廣義加成模型</b>（Tan et al., 2019）：每個特徵一條形狀函數，把各特徵的效果加總。流病研究者熟悉的「樣條迴歸」就是 GAM 的一種。</li>
+</ul>
+<p class="note">要檢查的是<b>保真度</b>：學生模型與黑盒子的預測一致程度有多高？若只有 70% 一致，學生模型的解釋就只能代表黑盒子 70% 的行為。</p>
+<figure><img src="img/w7/s52.jpg" alt="用 GAM 蒸餾" loading="lazy"><figcaption><b>講義第 52 頁</b>　黑盒子 → 解釋器 → 每個特徵一張形狀函數圖。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>局部解釋看單一預測（LIME、SHAP、IG、原型、反事實），全域解釋看整體行為（SP‑LIME 挑代表性解釋、TCAV 測概念、蒸餾成可解釋的學生模型）；所有解釋都要問兩件事：忠實嗎？看得懂嗎？</div>
+<label class="done"><input type="checkbox" data-done="s3">這一節我讀完了</label>
+</div></section>
+
+<section id="s4"><div class="wrap">
+<h2>4　AI 公平性的定義</h2>
+<h3>4.1　高風險領域的三個問題案例</h3>
+<p>第 55–56 頁：AI 被用在醫療、基因體醫學、公共衛生政策、兒童福利、刑事風險評估、監控、金融借貸、招聘等高風險領域。三個有名的問題案例：</p>
+<ol>
+<li><b>高風險照護管理</b>（Obermeyer et al., <i>Science</i> 2019）：大型醫療體系用商業預測模型找出有複雜健康需求、需要額外照護的病人。研究發現<mark>在相同的風險分數下，黑人病人比白人病人病得更重</mark>。原因是演算法預測的是<b>醫療費用</b>，而不是<b>疾病</b>——黑人病人在同樣的病情下花費較少（就醫可近性不同），所以被低估了需求。原論文估計修正後，自動納入照護計畫的黑人病人比例可從 17.7% 提高到 46.5%。</li>
+<li><b>刑事風險評估工具</b>：被告會得到預測再犯風險的分數，用來決定保釋、量刑與假釋。有些工具對黑人被告有偏誤。</li>
+<li><b>人臉辨識系統</b>：用於監控與自駕車；對訓練資料中代表性不足的族群表現較差（例如 Buolamwini &amp; Gebru 2018 的 Gender Shades 研究發現，商用系統對深膚色女性的性別分類錯誤率最高達 34.7%，對淺膚色男性則低於 1%）。</li>
+</ol>
+<div class="callout"><b class="h">Obermeyer 案例的流病讀法</b>這是一個典型的<b>結果變項測量偏誤</b>：研究者想要的構念是「健康需求」，卻用「醫療費用」當代理變項；而代理變項與真實構念之間的關係在不同族群不一樣（差異性誤分類）。模型本身「很準地預測了費用」，問題出在標籤的選擇。這提醒我們：<mark>公平性問題常常在選擇預測目標時就已經決定了。</mark></div>
+<figure><img src="img/w7/s56.jpg" alt="三個問題案例" loading="lazy"><figcaption><b>講義第 56 頁</b>　高風險照護管理、刑事風險評估、人臉辨識。</figcaption></figure>
+<h3>4.2　COMPAS 爭議</h3>
+<p>第 57–59 頁：<b>COMPAS</b>（Correctional Offender Management Profiling for Alternative Sanctions，替代制裁的矯正犯人管理剖析）被美國多州的監獄使用，用來評估被告的更生需求與再犯可能性。2016 年 ProPublica 的調查發現：<mark>沒有再犯的黑人被告，被錯誤判為高風險的比例遠高於白人被告；而再犯的白人被告，被錯誤判為低風險的比例較高</mark>（原報導中，前者的比例約為 45% 對 23%）。開發公司 Northpointe 則反駁：在相同分數下，兩個族群的實際再犯率相近（校準良好）。<b>兩邊用的是不同的公平定義，而且都對</b>——這正是 4.5 節「不可能定理」的現實版本。</p>
+<h3>4.3　受保護類別與 ML 公平性的特點</h3>
+<p>第 60 頁：美國法律上的<b class="t" data-k="protected">受保護類別</b>包括種族、性別、宗教、國籍、公民身分、懷孕、身心障礙狀態、遺傳資訊；受規範的領域包括信用、教育、就業、住房。</p>
+<p>第 61 頁列出 ML 公平性的幾個特點：</p>
+<ul>
+<li><b>不一定出於惡意</b>：即使從資料產生者、工程師到臨床人員都出於好意，偏誤仍可能發生。</li>
+<li><b>不是一次就解決</b>：現在沒有偏誤，不代表以後不會有。</li>
+<li><b>不是新問題</b>：過去 50 年一直有研究者提出。</li>
+<li><b>有許多定義</b>，例如差別待遇（disparate treatment）或差別影響（disparate impact）。</li>
+<li>可能是<b>整個系統缺陷累積</b>的結果：資料收集的偏誤、演算法設計的偏誤、模型實作與部署的偏誤。</li>
+<li>重點在於<b>警覺</b>：科技如何放大或創造偏誤。</li>
+</ul>
+
+<h3>4.4　七種公平性定義</h3>
+<p>以下內容出自第 62–71 頁（改編自 Irene Chen 的教材）。符號：\(Y\) 是真實結果，\(\hat Y\) 是模型預測，\(S\)（或 \(A\)）是受保護群體，\(R\) 是風險分數。</p>
+<p><b>(1) <b class="t" data-k="unaware">無知即公平</b></b>（第 63 頁）：不記錄、不使用受保護屬性，只用 \(P(\hat Y=Y\mid X)\) 而非 \(P(\hat Y=Y\mid X,S)\)。優點：保證不直接根據受保護屬性做判斷。缺點：<mark>其他代理變項仍可能存在</mark>，例如郵遞區號、某些疾病。講義的總結：「沒有用」。</p>
+<p><b>(2) 群體公平（<b class="t" data-k="statparity">統計均等</b>）</b>（第 64 頁）：要求各群體被預測為陽性的比例相同，\(P(\hat Y=1\mid S=1)=P(\hat Y=1\mid S=0)\)。例如「佔人口 20% 的群體應該得到 20% 的資源」。優點：真正對每個族群一視同仁。缺點：<b>太強</b>——如果群體的基礎發生率不同，連完美的分類器都不算公平；<b>太弱</b>——不控制錯誤率，可能對一群全對、對另一群全錯，仍然滿足。</p>
+<p><b>(3) <b class="t" data-k="calibfair">校準</b></b>（第 65 頁）：在相同的分數下，各群體的實際陽性比例相同（相同的 PPV），\(P(Y=1\mid R=r,A=1)=P(Y=1\mid R=r,A=0)\)。優點：「各群體一樣準確」。缺點：和錯誤率平衡不相容。</p>
+<p><b>(4) <b class="t" data-k="errbal">錯誤率平衡</b></b>（第 66 頁）：各群體的偽陽性率相同，\(P(\hat Y=1\mid Y=0,S=1)=P(\hat Y=1\mid Y=0,S=0)\)。優點：「各群體錯得一樣多」。缺點：和校準不相容；和偽陰性率平衡也可能不相容；可能被「簡單個案」稀釋。</p>
+<figure><img src="img/w7/s65.jpg" alt="校準評估" loading="lazy"><figcaption><b>講義第 65 頁</b>　COMPAS 各分數等級中，兩個群體的實際再犯比例（校準評估）。</figcaption></figure>
+<h3>4.5　不可能定理</h3>
+<p>第 67 頁引用 Kleinberg、Mullainathan、Raghavan 的〈Inherent Trade‑Offs in the Fair Determination of Risk Scores〉（2016）：<mark>除了極少數受限的特殊情況，沒有任何方法能同時滿足這三個公平條件</mark>——群體內校準、陽性類別的平衡、陰性類別的平衡。這兩種特殊情況是：<b>完美預測</b>，或<b>各群體的基礎發生率相同</b>。</p>
+<div class="widget" id="fairW">
+<h4>互動：公平性指標計算器</h4>
+<p class="sub">輸入兩個群體各自的混淆矩陣（人數）。工具會計算各公平性指標並比較。試試預設情境：兩群的盛行率不同時，能不能同時讓 PPV 與 FPR 都相等？</p>
+<div class="btns" id="fairPre"><button type="button" data-p="0">情境 1：同盛行率</button><button type="button" data-p="1">情境 2：不同盛行率、校準相同</button><button type="button" data-p="2">情境 3：不同盛行率、FPR 相同</button></div>
+<div class="scroll"><table class="mat" id="fairT"><tr><td></td><td>TP</td><td>FP</td><td>FN</td><td>TN</td></tr>
+<tr><td>群體 A</td><td><input type="number" min="0" data-c="a0" style="width:4.5em;font-size:16px"></td><td><input type="number" min="0" data-c="a1" style="width:4.5em;font-size:16px"></td><td><input type="number" min="0" data-c="a2" style="width:4.5em;font-size:16px"></td><td><input type="number" min="0" data-c="a3" style="width:4.5em;font-size:16px"></td></tr>
+<tr><td>群體 B</td><td><input type="number" min="0" data-c="b0" style="width:4.5em;font-size:16px"></td><td><input type="number" min="0" data-c="b1" style="width:4.5em;font-size:16px"></td><td><input type="number" min="0" data-c="b2" style="width:4.5em;font-size:16px"></td><td><input type="number" min="0" data-c="b3" style="width:4.5em;font-size:16px"></td></tr></table></div>
+<div id="fairOut" class="scroll"></div>
+</div>
+<p><b>(5) <b class="t" data-k="reprfair">表徵公平</b></b>（第 68 頁）：把輸入特徵轉換成「公平的表徵」Z，盡量減少其中的群體資訊（最小化 Z 與 A 的相互資訊、最大化 Z 與 X 的相互資訊）。優點：減少給模型的群體資訊，同時保留重要資訊。缺點：準確度與公平性之間有取捨。</p>
+<p><b>(6) <b class="t" data-k="cffair">反事實公平</b></b>（第 69 頁）：群體屬性 A 不應該「導致」預測 \(\hat Y\)。正式定義是：如果把一個人的 A 反事實地改成另一個值（其他背景因素 U 不變），預測的分布不應改變：\(P(\hat Y_{A\leftarrow a}(U)=y\mid X=x,A=a)=P(\hat Y_{A\leftarrow a'}(U)=y\mid X=x,A=a)\)。優點：能明確建模特徵間的相依關係（用因果圖）。缺點：因果圖可能不代表真實世界；推論假設干擾因子都被觀察到。對流病研究者來說，這就是因果推論的框架——和你做的 target trial emulation 使用同一套語言。</p>
+<p><b>(7) <b class="t" data-k="indivfair">個人公平</b></b>（第 70 頁）：<mark>相似的個人應該被相似地對待</mark>。優點：能建模群體內的異質性。缺點：「相似」很難用數學定義，在高維度時更難。</p>
+<p><b>總結</b>（第 71 頁）：無知即公平——沒有用；群體公平、校準、錯誤率平衡——已建立的策略；表徵公平、反事實公平、個人公平——進行中的前沿研究。第 72 頁也提醒：Narayanan 在 2018 年的教學中整理出 21 種公平性定義；<mark>尋找唯一真正的定義不是有效的方向，技術考量無法裁決道德爭論</mark>——我們需要的是共同的語言與框架。</p>
+<div class="key"><strong>本節一句話</strong>公平性有多種定義：統計均等看「選中比例」、校準看「PPV」、錯誤率平衡看「FPR／FNR」、反事實公平看「因果」、個人公平看「相似者相似對待」；當群體的基礎發生率不同時，校準與錯誤率平衡不可能同時成立，必須依情境做價值選擇。</div>
+<label class="done"><input type="checkbox" data-done="s4">這一節我讀完了</label>
+</div></section>
+
+<section id="s5"><div class="wrap">
+<h2>5　公平 AI 的框架與演算法公平準則</h2>
+<h3>5.1　三方框架</h3>
+<p>第 74–76 頁（McNamara, Ong &amp; Williamson, AIES 2019）把公平 ML 的流程分給三個角色：</p>
+<ul>
+<li><b>資料監管者</b>：決定公平性的衡量方式並稽核結果。訓練時，與使用者、專家、法官、政策制定者互動，輸出公平準則；稽核時，檢查資料生產者的「公平表徵」，以及資料使用者的資料與模型預測，判斷公平準則是否被滿足。</li>
+<li><b>資料生產者</b>：產生「公平的」特徵向量（公平表徵）。</li>
+<li><b>資料使用者</b>：不需理會公平問題，直接用公平特徵向量訓練 ML 模型。</li>
+</ul>
+<figure><img src="img/w7/s75.jpg" alt="公平 AI 框架" loading="lazy"><figcaption><b>講義第 75 頁</b>　資料監管者（敏感屬性、群體統計量、距離函數 → 公平準則）→ 資料生產者（表徵學習 g: X, Y → Z）→ 資料使用者（ML 模型 f: Z → Y）。</figcaption></figure>
+<h3>5.2　三種達成公平的時機</h3>
+<p>第 77 頁：</p>
+<table class="stack"><thead><tr><th>時機</th><th>做法</th><th>例子</th></tr></thead><tbody>
+<tr><td><b>前處理</b></td><td>處理資料以移除偏誤，或在訓練時抽取不含敏感資訊的表徵</td><td>重新加權樣本、公平表徵學習</td></tr>
+<tr><td><b>訓練中</b></td><td>在最佳化中加入公平性限制，或用對抗網路（讓另一個模型猜不出群體）</td><td>加上公平性懲罰項</td></tr>
+<tr><td><b>後處理</b></td><td>調整模型的輸出</td><td>對不同群體設定不同的決策閾值（Hardt et al., 2016）</td></tr>
+</tbody></table>
+<h3>5.3　個人公平</h3>
+<p>第 80–83 頁（Dwork et al., 2012）：<b>相似的個人應該被相似地對待。</b></p>
+<ul>
+<li>問題實例（Stock &amp; Cisse, 2018）：從網路取得的運動員照片中，玩同一種運動、看起來相似的兩個人，被 ResNet 分類成不同結果——模型對某些特徵的人有偏誤。研究者用對抗樣本分析每張圖到決策邊界的距離（翻轉預測所需的擾動大小），來探索神經網路的偏誤。</li>
+<li>資料監管者要回答：哪些人是相似的？一種做法是把特徵空間切成互斥的格子，同一格內的人應該被同樣對待，即使他們表面上不同（例如屬於不同群體）。</li>
+<li>數學上常寫成 Lipschitz 條件：對任兩個人 \(x,x'\)，模型輸出的差距不能超過他們之間的距離，\(D\big(M(x),M(x')\big)\le d(x,x')\)。</li>
+<li>講義的備註：個人公平蘊含演算法的穩健性。</li>
+</ul>
+<p><b>優缺點</b>（第 83 頁）：</p>
+<ul>
+<li>優點：直觀、容易向非專家解釋；個人公平蘊含泛化能力；在一定條件下蘊含統計均等。</li>
+<li>挑戰：監管者必須提供距離度量或一組應被相似對待的範例；建構度量需要大量領域專業；公平與否高度取決於度量的品質；最佳化與量測的計算成本通常較高。</li>
+</ul>
+<h3>5.4　群體公平</h3>
+<p>第 85 頁：監管者要決定，<b>哪一個分類器統計量</b> \(\nu(f,Y\mid S)\) 要在各群體間相等？常見的選擇：</p>
+<ul>
+<li><b class="t" data-k="eqopp">機會均等</b>（Hardt et al., 2016）：各群體的真陽性率（敏感度）相同——有病的人，不論屬於哪一群，被找出來的機會相同。</li>
+<li><b class="t" data-k="eqodds">均等化勝算</b>（Hardt et al., 2016）：真陽性率<b>與</b>偽陽性率都相同。</li>
+<li><b>統計均等</b>（Dwork et al., 2012）：被判為陽性的比例 \(P(f=1\mid S)\) 相同。</li>
+</ul>
+<p class="note">講義第 85 頁用 \(TP_S=P(Y=1,f=1\mid S)\) 表示機會均等；在 Hardt 等人原論文中，機會均等的定義是條件在真實陽性者上的真陽性率 \(P(f=1\mid Y=1,S)\) 相等。兩者在各群體盛行率相同時才等價。</p>
+<p><b>統計均等的細節</b>（第 86–89 頁）：設母體為 X，受保護子群為 S（講義的例子是「把頭髮染成藍色的人」——擔心銀行因為髮色歧視而少放款給他們，即使他們的信用平均而言和一般人一樣好）。D 是一個人被抽來評估的機率分布（有些人根本不需要申請貸款）。對分類器 \(f:X\to\{0,1\}\)（1＝核貸），定義<b>統計不均等度</b>：</p>
+$$\text{imparity}_f(X,S,D)=P\big(f(x)=1\mid x\in S^c\big)-P\big(f(x)=1\mid x\in S\big)$$
+<p>也就是多數群體與受保護群體得到某個結果的比例差——這是法律上「差別影響」（adverse impact）的統計對應。若 \(|\text{imparity}|<\epsilon\)，就說 f 在誤差 ε 內達到統計均等。例如一般髮色的人有 30% 獲得貸款，統計均等就要求藍髮的人也大約 30% 獲得貸款。</p>
+<p><b>優缺點</b>（第 90 頁）：</p>
+<ul>
+<li>優點：計算、量測與執行都很有效率；以族群行為的語言描述，較容易向政策制定者解釋。</li>
+<li>挑戰：監管者必須決定要讓哪個統計量相等；公平性取決於所選指標的品質；群體公平可能導致（更多）違反個人公平的情況，例如<b>交織性</b>（intersectionality：分別對「女性」和「黑人」公平，不代表對「黑人女性」公平）；可能出現<b>公平性的選區劃分</b>（fairness gerrymandering，Kearns et al., 2018：對預先定義的每個大群體都公平，但對某些子群體嚴重不公平）。</li>
+</ul>
+<h3>5.5　沒有神奇的指標</h3>
+<p>第 92 頁：監管者必須選擇如何量測（不）公平——個人公平要選距離度量，群體公平要選要相等的統計量。但要記得：</p>
+<ul>
+<li>量測 101：所有量測都有盲點。</li>
+<li><b class="t" data-k="goodhart">古德哈特定律</b>：「當一個量測變成目標，它就不再是好的量測。」</li>
+<li>ML 通常事先指定所有量測再去最佳化它們，但所有指標都會有失效的情況。</li>
+<li>比較有效的做法是：<mark>選擇最能捕捉這個情境中相關取捨的指標</mark>。</li>
+</ul>
+<div class="callout"><b class="h">醫療情境怎麼選？</b>篩檢工具（如癌症篩檢）：漏掉病人的代價很高，常優先要求<b>機會均等</b>（各族群敏感度相同）。風險分數用於個人決策（如決定是否開 statin）：醫師與病人需要分數「說到做到」，常優先要求<b>校準</b>。資源分配（如照護管理名額）：可能需要討論統計均等或依需求分配。無論選哪個，都要在研究中明確寫出選擇與理由，並分族群報告多種指標。</div>
+<div class="key"><strong>本節一句話</strong>公平 AI 需要監管者決定準則、生產者產生公平表徵、使用者訓練模型；介入可在前處理、訓練中或後處理。個人公平要定義「相似」，群體公平要選擇統計量；沒有神奇指標，要依情境選擇最能反映取捨的指標並透明報告。</div>
+<label class="done"><input type="checkbox" data-done="s5">這一節我讀完了</label>
+</div></section>
+
+<section id="s6"><div class="wrap">
+<h2>6　補充：機制可解釋性入門</h2>
+<div class="callout"><b class="h">本節為補充內容</b>講義標題列出「機制可解釋性入門」，但 PDF 沒有對應投影片。以下依公開文獻整理基本概念。</div>
+<p>前面的方法（SHAP、IG、Grad‑CAM）都把模型當成黑盒子，只看「輸入哪裡影響了輸出」。<b class="t" data-k="mechinterp">機制可解釋性</b>則嘗試打開盒子，<mark>逆向工程模型內部的計算：神經元與注意力頭實際上表示了什麼、它們如何組合成演算法</mark>。</p>
+<ul>
+<li><b>特徵與疊加</b>：研究發現，單一神經元常同時對好幾個不相關的概念有反應（多義性），因為模型要表示的概念比神經元數量多，只好把概念「疊加」在高維空間的不同方向上。</li>
+<li><b>稀疏自編碼器</b>：訓練一個稀疏的字典學習模型，把模型某一層的激活分解成大量「單義」的特徵方向（例如某個方向只在提到某種疾病時激活）。Anthropic 等團隊在 2023–2024 年用這種方法在大型語言模型中找到數以百萬計可解讀的特徵。有趣的是，第 1 週第 31 頁引用的〈Sparse dictionary learning recovers pleiotropy from human cell fitness screens〉也是用稀疏字典學習，從基因資料中分離出基因的多效性——同一套數學工具。</li>
+<li><b>迴路</b>：追蹤特徵如何經過多層網路彼此連接，形成執行特定任務的「迴路」。</li>
+<li><b>介入式驗證</b>：用激活修補（activation patching）或直接操控某個特徵方向，觀察輸出是否如預期改變——這比相關性的熱圖更接近因果證據（但仍是對「模型」的因果，不是對「生物學」的因果）。</li>
+</ul>
+<p>在生醫 AI 的意義：若能在蛋白質語言模型或醫學影像模型中找到對應已知生物概念的內部特徵，可以驗證模型學到的是否合理，甚至發現新的生物模式。限制是：目前大多在相對小的模型或特定層上成功，解釋的完整性與可擴展性仍是開放問題。</p>
+<label class="done"><input type="checkbox" data-done="s6">這一節我讀完了</label>
+</div></section>
+
+<section id="s7"><div class="wrap">
+<h2>重點回顧：翻開卡片考考自己</h2>
+<div class="recap">
+<button class="flip" type="button"><div class="in"><div class="f"><b>理解模型的五種用途？</b><span>點我翻面</span></div><div class="b">除錯、偵測偏誤、提供補救、決定是否信任、上線前審查。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>Rudin 的主張？</b><span>點我翻面</span></div><div class="b">高風險決策應使用本身可解釋的模型，而非事後解釋黑盒子；顯著圖只說明「看哪裡」，不說明「為什麼」。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>LIME 的五步驟？</b><span>點我翻面</span></div><div class="b">在個案附近取樣 → 黑盒子預測 → 依距離加權 → 學加權線性模型 → 用係數解釋。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>Shapley 值的效率性？</b><span>點我翻面</span></div><div class="b">所有特徵的 Shapley 值加總＝這筆預測 − 基準預測；用所有加入順序的平均邊際貢獻來分配。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>IG 的兩個公理？</b><span>點我翻面</span></div><div class="b">敏感性（影響輸出的特徵要有歸因）與實作不變性（功能等價的模型歸因相同）；從基準積分梯度。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>反事實解釋回答什麼？</b><span>點我翻面</span></div><div class="b">要改哪些特徵、改多少才能翻轉預測；可提供補救，但描述的是模型行為，不是因果建議。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>TCAV 在做什麼？</b><span>點我翻面</span></div><div class="b">用概念範例學出激活空間中的概念方向，計算預測沿此方向的導數，衡量概念（如條紋）對預測的重要性。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>Obermeyer 案例的偏誤來源？</b><span>點我翻面</span></div><div class="b">用醫療費用當作健康需求的代理標籤；同樣病情下黑人病人花費較少，因此被低估風險。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>不可能定理？</b><span>點我翻面</span></div><div class="b">基礎發生率不同且預測不完美時，群體內校準與陽性、陰性類別的錯誤率平衡無法同時成立（Kleinberg et al., 2016）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>機會均等 vs. 均等化勝算？</b><span>點我翻面</span></div><div class="b">機會均等：各群體真陽性率相同；均等化勝算：真陽性率與偽陽性率都相同。</div></div></button>
+</div>
+<label class="done"><input type="checkbox" data-done="s7">重點回顧完成</label>
+</div></section>
+
+<section id="s8"><div class="wrap">
+<h2>名詞表</h2>
+<p>本週出現的名詞，依出現順序排列。可輸入中文或英文搜尋。</p>
+<input class="gs" id="gs" type="search" placeholder="搜尋名詞，例如：SHAP、校準、反事實" aria-label="搜尋名詞">
+<div class="gl" id="gl"></div>
+</div></section>
+
+<section id="s9"><div class="wrap">
+<h2>自我測驗：15 題選擇題</h2>
+<p>每題選一個答案，選完會立刻顯示對錯與解析。</p>
+<div id="quiz"></div>
+<div class="score"><span id="sc">已作答 0／15　答對 0 題</span><button type="button" id="reset">重新作答</button></div>
+</div></section>
+<footer><div class="wrap">本週依哈佛 AIM 2 第 7 講投影片（Marinka Zitnik）改寫；第 2.3 節 Shapley 值、第 6 節機制可解釋性與標示「補充」的段落為依原始論文或通用知識補充的內容；互動工具中的數值為教學示意。投影片截圖版權屬原作者，僅供個人學習。</div></footer>

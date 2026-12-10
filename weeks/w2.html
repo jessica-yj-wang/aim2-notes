@@ -1,0 +1,417 @@
+<header class="hero">
+  <div class="wrap">
+    <small>Harvard BMIF 203 / BMI 702 · AIM 2：醫學人工智慧 II · 2026 春季 · 第 2 週（講者：Grey Kuling）</small>
+    <h1>第 2 週　嵌入、Transformer 與 BERT：讓電腦「讀懂」病歷</h1>
+    <p>原講義主題：嵌入在自然語言處理中的角色、Transformer 與 BERT、臨床 BERT、只有編碼器與只有解碼器的架構、醫學問答、人機協作的評估迴圈。本週把第 1 週點到為止的 word2vec 與注意力機制講透，再看它們如何變成今天的 BERT 與 ChatGPT，最後談醫療 AI 要怎麼評估才算數。</p>
+    <nav class="map" style="--n:5" aria-label="本章路線圖">
+      <a class="stop" href="#s1"><i>1</i><b>詞嵌入</b><span>從 one‑hot 到 ELMo</span></a>
+      <a class="stop" href="#s2"><i>2</i><b>Transformer</b><span>注意力、多頭、位置</span></a>
+      <a class="stop" href="#s3"><i>3</i><b>BERT 與臨床 BERT</b><span>遮字預訓練與微調</span></a>
+      <a class="stop" href="#s4"><i>4</i><b>編碼器與解碼器</b><span>BERT vs. ChatGPT</span></a>
+      <a class="stop" href="#s5"><i>5</i><b>醫學問答與評估</b><span>Med‑PaLM 2、人機迴圈</span></a>
+    </nav>
+  </div>
+</header>
+
+<section id="s0"><div class="wrap">
+<h2>本章導讀與上週複習</h2>
+<p class="lead">第 1 週你知道了「電腦用機率和向量理解語言」。這一週要回答更具體的問題：<mark>向量到底怎麼學出來？為什麼同一個詞在不同句子裡可以有不同的向量？BERT 和 ChatGPT 的差別在哪？醫療 AI 的「好」要怎麼量？</mark></p>
+<h3>上週三大重點（講義第 2–4 頁）</h3>
+<div class="grid2">
+<div class="callout"><b class="h">生醫資料的特性</b>風險高所以標準高；本質上缺乏標註；背後有因果結構；必須值得信任；類別極度不平衡；量測不一致；醫療文化難改變。</div>
+<div class="callout"><b class="h">分散式語言表徵</b>分布假說；語法、文法與語意；語言的機率模型；word2vec、node2vec、sentence2vec 等；Transformer 架構。</div>
+</div>
+<div class="callout"><b class="h">臨床情境的 NLP</b>理想中的多層次資料集並不存在；電子病歷的資料類型與結構；病歷的機器學習流程；不同資料類型定義疾病的能力；四大挑戰——把病人過度簡化、學到錯誤資訊、作弊、難以泛化。</div>
+<h3>讀完這一章，你應該能夠……</h3>
+<ol>
+<li>說明 one‑hot、TF‑IDF、LSA、word2vec、ELMo、BERT 這條「詞表徵演化線」上，每一步解決了什麼問題。</li>
+<li>寫出並解釋 CBOW 與 skip‑gram 的 softmax 目標，以及為什麼需要負採樣。</li>
+<li>一步一步算出縮放內積注意力，並說明多頭注意力、位置編碼與平行運算的好處。</li>
+<li>說明 BERT 的兩個預訓練任務（MLM、NSP），以及 BioBERT、Clinical BERT 和一般 BERT 的差別。</li>
+<li>區分只有編碼器（BERT）、只有解碼器（GPT）、編碼器－解碼器（T5）三種架構與適用任務。</li>
+<li>解釋醫學問答為何困難、Med‑PaLM 2 的評估方式，以及人機評估迴圈要量哪些東西（一致性、校準、錯誤類型）。</li>
+</ol>
+<div class="key"><strong>本週的主線圖</strong>講義反覆出現一張圖（第 7、18、26 頁）：同一句「[The, "Patient", is, …]」分別丟進 Word2Vec、ELMo（RNN）、BERT，都會吐出一條向量。差別在於——word2vec 給的是查表得到的固定向量；ELMo 的向量會依整句上下文改變；BERT 用「遮字猜字」（MLM）預訓練、以自注意力讓每個詞同時看到左右所有的詞。</div>
+<figure><img src="img/w2/s7.jpg" alt="Word2Vec、ELMo、BERT 三種嵌入方式比較" loading="lazy"><figcaption><b>講義第 7 頁</b>　中間的綠框是 BERT 的預訓練任務「遮罩語言模型」：把「[The, [MASKED], was, …]」中被遮的詞猜回來（例子答案是 Mammogram，乳房攝影）。下方紫色區塊是自注意力：每個輸入 w 都連到每個輸出 h。</figcaption></figure>
+<label class="done"><input type="checkbox" data-done="s0">這一節我讀完了</label>
+</div></section>
+
+<section id="s1"><div class="wrap">
+<h2>1　詞嵌入：把文字變成有意義的數字</h2>
+<p class="lead"><b class="t" data-k="embedding">嵌入</b>是本週最核心的概念。這一節照時間順序，看看研究者怎麼一步步把「詞」變成越來越聰明的向量。</p>
+
+<h3>1.1　word2vec 之前：三種舊方法</h3>
+<p>講義第 8 頁指出，Mikolov 等人 2013 年在 Google 提出的 <b class="t" data-k="w2v">word2vec</b> 是 NLP 的重大轉折：<mark>它把「稀疏」表徵換成「稠密」的向量嵌入</mark>。在它之前主要有三種做法：</p>
+<table class="stack"><thead><tr><th>方法</th><th>做法</th><th>問題</th></tr></thead><tbody>
+<tr><td><b class="t" data-k="onehot">One‑hot 編碼</b></td><td>詞彙表有幾個詞，向量就有幾維；每個詞只在自己的位置是 1，其他全是 0</td><td>向量之間沒有任何「意義」：「心肌梗塞」和「心臟病發作」的距離，跟「心肌梗塞」和「香蕉」一樣遠；維度動輒數萬</td></tr>
+<tr><td><b class="t" data-k="tfidf">TF‑IDF</b></td><td>依詞在這份文件出現多頻繁（TF），乘上它在整個語料庫有多罕見（IDF），常用來表示一整份文件</td><td>只看頻率、忽略上下文與詞序；同義詞仍被視為完全不同的詞</td></tr>
+<tr><td><b class="t" data-k="lsa">潛在語意分析</b></td><td>把「詞 × 文件」的計數矩陣做矩陣分解（奇異值分解），壓縮成較低維度</td><td>開始有語意，但大型語料的矩陣分解計算量很大，也難以更新</td></tr>
+</tbody></table>
+<div class="supp"><strong>TF‑IDF 的直覺</strong>在一份出院摘要裡，「病人」出現很多次（TF 高），但幾乎每份病歷都有「病人」（IDF 低），所以它的權重不高；「嗜鉻細胞瘤」只出現一次，但在整個病歷庫很罕見（IDF 高），因此權重很高。公式常寫成 \(\text{tf‑idf}(t,d)=\text{tf}(t,d)\times\log\frac{N}{\text{df}(t)}\)，\(N\) 是文件總數，\(\text{df}(t)\) 是含有詞 \(t\) 的文件數。</div>
+
+<h3>1.2　word2vec：從「共同出現」學意義</h3>
+<p>word2vec 把第 1 週的分布假說直接變成一個預測任務，用一個很淺的神經網路（只有一層），訓練完後網路的<mark>權重矩陣本身就是詞向量</mark>。它有兩種架構：</p>
+<p><b>(1) CBOW（連續詞袋模型）：用上下文猜中間的詞。</b>給定一個上下文視窗 \(C=\{w_{t-k},\dots,w_{t-1},w_{t+1},\dots,w_{t+k}\}\)，預測中間的目標詞 \(w_t\)（第 9 頁）：</p>
+$$P(w_t\mid C)=\frac{e^{v_{w_t}^{\top}u_C}}{\sum_{w\in V}e^{v_w^{\top}u_C}}$$
+<ul>
+<li>\(v_w\)：詞 \(w\) 的「輸出向量」。</li>
+<li>\(u_C\)：上下文中各詞的輸入向量取平均。</li>
+<li>\(V\)：整個詞彙表。分母要對詞彙表裡每一個詞都算一次，詞彙表很大時非常昂貴。</li>
+</ul>
+<p>白話：把上下文的向量平均起來，和每個候選詞的向量做內積（越像分數越高），再用 softmax 變成機率。訓練時調整向量，讓真正的中間詞拿到高機率。</p>
+<p><b>(2) Skip‑gram：用中間的詞猜上下文。</b>反過來，給目標詞 \(w_t\)，預測周圍每個詞 \(w_c\)（第 10 頁）：</p>
+$$P(w_c\mid w_t)=\frac{e^{v_{w_c}^{\top}u_{w_t}}}{\sum_{w\in V}e^{v_w^{\top}u_{w_t}}}$$
+<p>講義提到 skip‑gram 使用<b class="t" data-k="negsamp">負採樣</b>來降低完整 softmax 的計算成本。</p>
+<div class="pair">
+<figure><img src="img/w2/s9.jpg" alt="CBOW 目標函數" loading="lazy"><figcaption><b>講義第 9 頁</b>　CBOW：以上下文預測目標詞。</figcaption></figure>
+<figure><img src="img/w2/s10.jpg" alt="Skip-gram 目標函數" loading="lazy"><figcaption><b>講義第 10 頁</b>　Skip‑gram：以目標詞預測上下文，用負採樣加速。</figcaption></figure>
+</div>
+<div class="supp"><strong>負採樣到底在做什麼？</strong>完整 softmax 每一步都要和詞彙表中數十萬個詞比較。負採樣把問題改成一個較簡單的「真假判斷」：對於一組真的（目標詞, 上下文詞）配對，讓模型判斷為「真」；再隨機抽幾個（常見設定約 5–20 個）不相干的詞當「假」配對，讓模型判斷為「假」。這樣每一步只需要計算少數幾個詞，速度快上許多，學到的向量品質卻很接近。</div>
+<p><b>關鍵洞見：相似的詞有相似的向量，甚至可以做<b class="t" data-k="analogy">類比推理</b>。</b>最有名的例子是 \(\text{king}-\text{man}+\text{woman}\approx\text{queen}\)：「國王」減掉「男性」的方向、加上「女性」的方向，最接近的詞是「女王」。</p>
+
+<div class="widget" id="anaW">
+<h4>互動：在向量空間裡做類比</h4>
+<p class="sub">下面是一個二維的<b>示意</b>空間（真實的詞向量常有 100–300 維，這裡的座標是為了教學而設計的）。點按鈕看向量加減的結果落在哪個詞附近。</p>
+<div class="btns" id="anaBtns"></div>
+<svg id="anaSvg" viewBox="0 0 560 320" style="width:100%;height:auto;display:block" role="img" aria-label="二維詞向量示意圖"></svg>
+<p id="anaOut" style="margin:8px 0 0"></p>
+</div>
+<p>第 11 頁總結 word2vec 的影響：它啟發了後續的 <b class="t" data-k="glove">GloVe</b>、<b class="t" data-k="fasttext">FastText</b>，以及以 Transformer 為基礎的嵌入（BERT）。</p>
+<p class="note">講義第 11 頁說 word2vec「led to context‑aware embeddings」，意思是它開啟了後續發展；但要注意 GloVe 和 FastText 本身仍是「靜態」嵌入（一個詞一個向量），真正會隨上下文改變的是下一小節的 ELMo 與之後的 BERT。</p>
+
+<h3>1.3　ELMo：讓向量跟著上下文改變</h3>
+<p>第 12 頁：Peters 等人 2018 年在艾倫人工智慧研究所（Allen Institute for AI）提出 <b class="t" data-k="elmo">ELMo</b>（Embeddings from Language Models），讓詞嵌入變得<mark>對上下文敏感</mark>。word2vec 與 GloVe 是「靜態」嵌入，ELMo 產生的是「動態」嵌入——同一個詞在不同句子中有不同的向量。</p>
+<p>它用的是<b class="t" data-k="bilstm">雙向長短期記憶網路</b>，在語言模型任務上訓練：</p>
+<ul>
+<li>前向 LSTM 由左到右讀，預測下一個詞：\(\overrightarrow{h}_t=\text{LSTM}_f(w_1,\dots,w_t)\)</li>
+<li>後向 LSTM 由右到左讀，預測前一個詞：\(\overleftarrow{h}_t=\text{LSTM}_b(w_T,\dots,w_t)\)</li>
+<li>把兩個方向的隱藏狀態串接起來，就是這個詞的上下文嵌入。</li>
+</ul>
+<p>要理解 LSTM，先知道<b class="t" data-k="rnn">循環神經網路</b>：它像一個人逐字讀句子，每讀一個字就更新腦中的「摘要」（隱藏狀態 \(h_t\)）。一般 RNN 讀長句子時容易忘記前面的內容，<b class="t" data-k="lstm">LSTM</b> 加上「閘門」決定哪些資訊要記住、哪些要忘掉，所以能處理比較長的依賴關係。</p>
+<p>第 13 頁給出 ELMo 的最終嵌入：堆疊多層 BiLSTM，再把各層的隱藏狀態加權相加：</p>
+$$\text{ELMo}(w_t)=\gamma\sum_{l=1}^{L}s_l\,h_t^{(l)}$$
+<p>\(s_l\) 是每一層可學習的權重，\(\gamma\) 是整體的縮放參數。直覺是：低層比較懂語法（詞性），高層比較懂語意；不同下游任務可以自己決定要多重視哪一層。</p>
+<figure><img src="img/w2/s13.jpg" alt="ELMo 的 BiLSTM 模型" loading="lazy"><figcaption><b>講義第 13 頁</b>　右上是 RNN「展開（unfold）」的示意：同一個單元在每個時間點重複使用，把上一時間點的狀態傳給下一個。</figcaption></figure>
+<p>講義的例子很臨床：「He wore a <b>mask</b> to the <b>hospital</b>」中的 mask 是醫療口罩；「She wore a <b>mask</b> to the <b>party</b>」中的 mask 是派對面具。ELMo 能給這兩個 mask 不同的向量。</p>
+<p>第 14 頁總結 ELMo 為什麼是突破：動態嵌入能捕捉一詞多義；它是 BERT 的前身，但仍然使用 RNN 而非 Transformer；在 NLP 基準測試上勝過 word2vec 與 GloVe。</p>
+
+<h3>1.4　嵌入在醫療的第一批應用</h3>
+<p><b>應用一：臨床命名實體辨識</b>（第 15 頁）。<b class="t" data-k="ner">命名實體辨識</b>要從文字中標出藥名、疾病、症狀、劑量等「實體」。臨床文字非常雜亂：縮寫、錯字、速記、各醫院自己的行話，規則式系統與詞袋模型（只數詞出現次數、不管順序的表示法）經常失靈。嵌入的價值在於它編碼了語意相似性：「MI」「myocardial infarction」「heart attack」在向量空間中彼此靠近，模型因此能跨越不同的寫法類推，比字典或正規表示式穩健得多。<mark>這是嵌入最早在醫學上明確展現價值的地方之一。</mark></p>
+<figure><img src="img/w2/s15.jpg" alt="臨床命名實體辨識：BiLSTM-CRF 架構" loading="lazy"><figcaption><b>講義第 15 頁</b>　Habibi et al., Bioinformatics 2017。右側架構由下而上：每個詞的預訓練詞嵌入＋由字元組成的嵌入 → 雙向 LSTM 讀上下文 → <b class="t" data-k="crf">條件隨機場</b>挑出整句最合理的標籤序列（例如 B‑gene、I‑gene、O）。</figcaption></figure>
+<div class="supp"><strong>B、I、O 標籤是什麼？</strong>NER 常把每個詞標成 B（實體的開頭 Begin）、I（實體的內部 Inside）、O（不是實體 Outside）。例如「SH3 domain from …」中，SH3 標 B‑gene、domain 標 I‑gene、from 標 O。CRF 的作用是確保標籤序列合理，例如不會出現「O 後面直接接 I」。</div>
+<p><b>應用二：臨床文件與病人層級的表型判定</b>（第 16 頁）。目標是從病歷文字找出有某種狀況（心衰竭、肺炎、使用抗生素等）的病人——第 1 週已經看到 ICD 碼很吵、規則難以擴充。嵌入帶來：稠密的病歷或句子表徵、更好的文件層級分類器、語意檢索（找出相似的病人或病歷），以及<mark>更少的人工特徵工程就有更好的表現</mark>。講義的評語是：嵌入就是在這裡「悄悄取代了 TF‑IDF」。常見用法包括把詞嵌入取平均、在嵌入上跑 CNN 或 LSTM、用句子或文件嵌入做檢索。</p>
+<figure><img src="img/w2/s16.jpg" alt="雙向 RNN 偵測病歷中的醫療事件" loading="lazy"><figcaption><b>講義第 16 頁</b>　Jagannatha &amp; Yu, NAACL 2016：用雙向 RNN 從病歷偵測醫療事件。長條圖的縱軸是相對於基準模型的 F 分數增加量，橫軸是各類標籤（嚴重度、給藥途徑、劑量、頻率、藥名、適應症、藥物不良事件 ADE 等，括號內為標註數量）；四種顏色分別是句子層級與文件層級的 LSTM、GRU。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>從 one‑hot（無意義）到 TF‑IDF（只有頻率）到 word2vec（靜態語意向量）到 ELMo（隨上下文改變的向量）——每一步都更貼近分布假說；而在雜亂的臨床文字裡，嵌入讓模型能把「MI」和「心臟病發作」視為同一件事。</div>
+<label class="done"><input type="checkbox" data-done="s1">這一節我讀完了</label>
+</div></section>
+
+<section id="s2"><div class="wrap">
+<h2>2　Transformer：注意力就是一切</h2>
+<p class="lead">ELMo 還是用 RNN，必須一個字一個字讀，又慢又容易忘。Transformer 改用自注意力，讓所有的詞「同時」互相看見。這一節把第 1 週 3.8 節的注意力，拆成可以手算的步驟。</p>
+
+<h3>2.1　自注意力的核心概念</h3>
+<p>第 19 頁的圖只有一個訊息：<mark>每個輸入詞 \(w_i\) 都連到每個輸出 \(h_j\)</mark>（圖中交錯的虛線）。輸出的 \(h_j\) 是「看過整句話之後的第 j 個詞」，所以同一個詞在不同句子會得到不同的 \(h\)。這就是 BERT 能分辨 bank（銀行／河岸）的原因。</p>
+
+<h3>2.2　縮放內積注意力：一步一步算</h3>
+<p>第 20 頁展開了紫色方塊內部：每個詞 \(w_i\) 先各自乘上三個學到的矩陣，得到三個向量 \(q_i,k_i,v_i\)；把所有詞的 \(q\) 疊成矩陣 \(Q\)，\(k\) 疊成 \(K\)，\(v\) 疊成 \(V\)，然後：</p>
+$$\text{Attention}(Q,K,V)=\text{softmax}\!\left(\frac{QK^{\top}}{\sqrt{d_k}}\right)V$$
+<ol>
+<li><b>MatMul</b>：算 \(QK^\top\)，得到「每個詞對每個詞」的相關分數矩陣（n×n）。</li>
+<li><b>Scale</b>：除以 \(\sqrt{d_k}\)（\(d_k\) 是 Key 向量的維度），避免分數過大讓 softmax 太極端。</li>
+<li><b>Mask（選用）</b>：在解碼器中把「未來的詞」遮掉（第 4 節）。</li>
+<li><b>SoftMax</b>：每一列變成加總為 1 的權重。</li>
+<li><b>MatMul</b>：用權重把 \(V\) 加權平均，得到輸出 \(H\)。</li>
+</ol>
+<figure><img src="img/w2/s20.jpg" alt="縮放內積注意力的計算流程" loading="lazy"><figcaption><b>講義第 20 頁</b>　左：每個詞產生 q、k、v，組成 Q、K、V 後計算 \(QK^\top\) 與 softmax，得到 H。右：原論文的流程圖 MatMul → Scale → Mask（選用）→ SoftMax → MatMul。</figcaption></figure>
+
+<div class="widget" id="qkvW">
+<h4>互動：親手跑一次注意力（3 個詞、2 維）</h4>
+<p class="sub">句子是「病人 胸痛 心肌梗塞」。每個詞的嵌入 x 與三個投影矩陣都是為了教學設計的<b>示意數值</b>。點選一個詞當作 Query，下方會列出每一步的計算。</p>
+<div class="btns" id="qkvBtns"></div>
+<div id="qkvOut" class="scroll"></div>
+</div>
+
+<h3>2.3　多頭注意力：同時從不同角度看</h3>
+<p>第 21 頁：<b class="t" data-k="multihead">多頭注意力</b>是把上面的注意力「平行做 h 次」，每一次（每一個「頭」）有自己的一組 \(W^Q,W^K,W^V\)，最後把 h 個結果串接（Concat）再經過一個線性層。</p>
+$$\text{MultiHead}(Q,K,V)=\text{Concat}(\text{head}_1,\dots,\text{head}_h)W^O,\quad \text{head}_i=\text{Attention}(QW_i^Q,KW_i^K,VW_i^V)$$
+<p>為什麼要多頭？一句「病人因<b>胸痛</b>服用<b>阿斯匹靈</b>後<b>出血</b>」中，有的關係是語法上的（誰是主詞），有的是醫學上的（哪個藥造成哪個副作用）。<mark>不同的頭可以專門注意不同類型的關係</mark>（講義第 35 頁也說：每個頭擷取不同的表徵，例如語法、語意）。原始 Transformer 用 8 個頭，每個頭的維度是 512/8＝64。</p>
+<figure><img src="img/w2/s21.jpg" alt="多頭注意力" loading="lazy"><figcaption><b>講義第 21 頁</b>　V、K、Q 各經過 h 組線性層 → h 個縮放內積注意力 → 串接 → 線性層。</figcaption></figure>
+
+<h3>2.4　編碼器堆疊與解碼器堆疊</h3>
+<p>第 22 頁是 Transformer 的完整架構（第 1 週看過）。這次注意幾個細節：</p>
+<ul>
+<li>左邊<b>編碼器</b>：每一層 ＝ 多頭注意力 → Add &amp; Norm（殘差連接＋層正規化）→ 前饋網路 → Add &amp; Norm，重複 N 次（原論文 N＝6）。</li>
+<li>右邊<b>解碼器</b>：多了一個「Masked Multi‑Head Attention」（不能偷看後面的詞），以及一個連到編碼器輸出的注意力層（<b class="t" data-k="crossattn">交叉注意力</b>）。</li>
+<li>解碼器的輸入是「Outputs (shifted right)」：訓練時把正確答案往右移一格餵進去，讓模型在每個位置預測下一個詞。</li>
+<li>最上方 Linear → Softmax 產生「下一個詞」的機率分布。</li>
+</ul>
+<figure><img src="img/w2/s22.jpg" alt="Transformer 編碼器與解碼器堆疊" loading="lazy"><figcaption><b>講義第 22 頁</b>　Nx 表示同樣的層堆疊 N 次。</figcaption></figure>
+
+<h3>2.5　位置編碼：告訴模型詞的順序</h3>
+<p>注意力本身只看「誰和誰相關」，不在乎順序——「狗咬人」和「人咬狗」對它來說是一樣的一袋詞。所以要在每個詞的嵌入上<b>加上</b>代表位置的向量。第 23 頁用 BERT 的輸入示範，每個詞元的最終輸入是三個嵌入相加：</p>
+<ul>
+<li><b>詞元嵌入</b>（Token Embeddings）：這個詞元本身是什麼。</li>
+<li><b class="t" data-k="segemb">段落嵌入</b>（Segment Embeddings）：屬於第一句（A）還是第二句（B）。</li>
+<li><b>位置嵌入</b>（Position Embeddings）：在第幾個位置（E₀、E₁、……）。</li>
+</ul>
+<figure><img src="img/w2/s23.jpg" alt="BERT 輸入：詞元、段落、位置嵌入相加" loading="lazy"><figcaption><b>講義第 23 頁</b>　輸入「[CLS] my dog is cute [SEP] he likes play ##ing [SEP]」。注意「playing」被切成 play 和 ##ing 兩個子詞詞元。</figcaption></figure>
+<p>這裡出現了三個 BERT 特有的符號：<b class="t" data-k="cls">[CLS]</b> 放在最前面，它的最終向量常拿來代表整句話做分類；[SEP] 用來分隔句子；「##ing」是 <b class="t" data-k="wordpiece">WordPiece</b> 切出來的子詞。</p>
+<p>第 28 頁寫出原始 Transformer 使用的<b>正弦位置編碼</b>：</p>
+$$PE_{(pos,2i)}=\sin\!\left(\frac{pos}{10000^{2i/d}}\right),\qquad PE_{(pos,2i+1)}=\cos\!\left(\frac{pos}{10000^{2i/d}}\right)$$
+<p>\(pos\) 是位置，\(i\) 是維度的編號，\(d\) 是嵌入維度。白話：每一個維度都是一個不同頻率的波。低維度的波變化很快（像秒針），高維度的波變化很慢（像時針）；把所有「指針」的讀數排在一起，每個位置就有獨一無二的「時間戳記」，而且相近的位置看起來也相近。</p>
+<div class="widget" id="peW">
+<h4>互動：看見位置編碼</h4>
+<p class="sub">熱圖的每一列是一個位置（0–49），每一行是一個維度（d＝32）；紅色為正、藍色為負。拖動滑桿選一個位置，下方顯示它的編碼向量。</p>
+<canvas id="peCv" class="cv" width="320" height="250" style="max-width:520px"></canvas>
+<label class="mini">位置 pos＝<b id="pePos">10</b><input type="range" id="peR" min="0" max="49" value="10"></label>
+<div id="peBars" style="display:flex;gap:2px;align-items:center;height:70px"></div>
+</div>
+<p class="note">補充（與講義略有不同）：原始 Transformer 使用上面固定的正弦公式；BERT 則是讓位置嵌入成為可學習的參數（第 23 頁的 E₀、E₁…）。兩種做法都可行，後來的大型語言模型又發展出旋轉位置編碼（RoPE）等變形——第 3 週 PocketGen 的架構圖中就出現了「ATTN+ROPE」。</p>
+
+<h3>2.6　為什麼 Transformer 快？平行運算</h3>
+<p>第 24 頁引用原論文表 1，比較不同層的計算特性（\(n\)＝序列長度、\(d\)＝表徵維度、\(k\)＝卷積核大小、\(r\)＝受限注意力的鄰域大小）：</p>
+<div class="scroll"><table><thead><tr><th>層的類型</th><th>每層計算量</th><th>必須依序執行的步驟</th><th>最長路徑</th></tr></thead><tbody>
+<tr><td>自注意力</td><td>\(O(n^2\cdot d)\)</td><td>\(O(1)\)</td><td>\(O(1)\)</td></tr>
+<tr><td>循環（RNN）</td><td>\(O(n\cdot d^2)\)</td><td>\(O(n)\)</td><td>\(O(n)\)</td></tr>
+<tr><td>卷積</td><td>\(O(k\cdot n\cdot d^2)\)</td><td>\(O(1)\)</td><td>\(O(\log_k n)\)</td></tr>
+<tr><td>受限自注意力</td><td>\(O(r\cdot n\cdot d)\)</td><td>\(O(1)\)</td><td>\(O(n/r)\)</td></tr>
+</tbody></table></div>
+<p>怎麼讀這張表：</p>
+<ul>
+<li><b>依序步驟 \(O(1)\) vs. \(O(n)\)</b>：RNN 必須讀完第 1 個字才能讀第 2 個字；自注意力所有詞一次算完，可以充分利用 GPU 的平行運算。<mark>這是 Transformer 能訓練到數千億參數的關鍵。</mark></li>
+<li><b>最長路徑 \(O(1)\)</b>：句首和句尾的詞在自注意力中「一步」就連上，在 RNN 中則要傳遞 n 步，資訊沿途流失，這就是 RNN 記不住長句子的原因。</li>
+<li><b>代價 \(O(n^2)\)</b>：每個詞都要和每個詞比較，序列加倍、計算量變四倍。這就是為什麼模型都有「最長輸入長度」限制（例如 BERT 是 512 個詞元）。一份長病歷或整段住院紀錄常常超過這個長度，必須截斷或分段，這是臨床 NLP 的實際限制。</li>
+</ul>
+<p>第 25 頁的應用例子是翻譯：輸入德文「Hallo, mein Name ist Gray」，輸出英文「Hello, My name is Grey」——Transformer 最早就是為機器翻譯而設計的。</p>
+<div class="key"><strong>本節一句話</strong>Transformer 用 Q、K、V 的縮放內積注意力讓每個詞一次看見全部的詞，用多頭同時捕捉不同關係，用位置編碼補上順序；它可以平行運算、擅長長距離關係，代價是計算量隨序列長度平方成長。</div>
+<label class="done"><input type="checkbox" data-done="s2">這一節我讀完了</label>
+</div></section>
+
+<section id="s3"><div class="wrap">
+<h2>3　BERT 與臨床 BERT</h2>
+<p class="lead">BERT 把 Transformer 的「編碼器」拿出來，用兩個自監督任務在大量文字上預訓練。它是醫療 NLP 從 2019 年起最重要的工具，直到今天仍廣泛用於分類、命名實體辨識與病歷檢索。</p>
+<h3>3.1　BERT 是什麼？</h3>
+<p><b class="t" data-k="bert">BERT</b>（第 27 頁）由 Devlin 等人在 2018 年提出，以 Transformer 做<mark>深度雙向的上下文建模</mark>，徹底改變了 NLP：</p>
+<ul>
+<li>不像 RNN 逐字讀，BERT 用自注意力同時處理所有詞，能理解完整的上下文。</li>
+<li>在大量語料（英文維基百科＋BooksCorpus 書籍語料）上，以兩個自監督任務預訓練。</li>
+<li>關鍵創新：嵌入會隨句子結構改變。「He unlocked the <b>bank</b> vault（他打開銀行金庫）」和「He sat by the <b>bank</b> of the river（他坐在河岸邊）」——同一個詞，不同向量。</li>
+</ul>
+<p class="mini">補充：原論文釋出兩種大小，BERT‑base（12 層、約 1.1 億參數）與 BERT‑large（24 層、約 3.4 億參數）。和今天動輒數百億參數的大型語言模型相比，BERT 很小，這也是它在醫院內部、資源有限環境仍然常用的原因。</p>
+
+<h3>3.2　兩個預訓練任務</h3>
+<p><b>任務一：<b class="t" data-k="mlm">遮罩語言模型</b>（MLM）。</b>隨機遮住 15% 的詞，要模型猜回來。損失函數（第 29 頁）：</p>
+$$L_{\text{MLM}}=-\sum_{i\in M}\log P(w_i\mid W_{/M})$$
+<p>\(M\) 是被遮住的位置集合，\(W_{/M}\) 是「除了被遮住的詞以外的整句話」。這就是交叉熵：對每個被遮住的位置，懲罰模型沒有給正確答案高機率。因為模型可以同時看左邊與右邊，所以叫「雙向」。</p>
+<div class="supp"><strong>補充：15% 的細節</strong>在原論文中，被選中的 15% 詞元裡，80% 換成 [MASK]、10% 換成隨機的詞、10% 保持原樣。原因是下游任務的輸入不會出現 [MASK]；如果訓練時只看到 [MASK]，模型學到的東西就和實際使用時不一致。</div>
+<div class="widget" id="mlmW">
+<h4>互動：當一次 BERT，猜被遮住的詞</h4>
+<p class="sub">選出你認為最合理的詞，再看看一個「示意的」模型機率分布（數值為教學假設，不是真實 BERT 輸出）。</p>
+<div id="mlmBox"></div>
+</div>
+<p><b>任務二：<b class="t" data-k="nsp">下一句預測</b>（NSP）。</b>給模型兩個句子 A 和 B，判斷 B 是不是緊接在 A 之後的那一句。訓練資料一半是真的下一句、一半是隨機抽來的句子。損失：</p>
+$$L_{\text{NSP}}=-\sum_{(A,B)}\big[y\log P(A|B)+(1-y)\log(1-P(A|B))\big]$$
+<p>\(y=1\) 表示 A、B 是連續的，否則為 0。這是二元交叉熵——和邏輯斯迴歸的對數概似是同一個式子。用途是讓模型學會句子之間的關係（對問答、推論任務有幫助）。</p>
+<p class="note">補充：後續研究（如 2019 年的 RoBERTa）發現拿掉 NSP、只用 MLM 並訓練更久，表現反而更好，所以許多 BERT 的後繼者已不再使用 NSP。</p>
+<div class="pair">
+<figure><img src="img/w2/s28.jpg" alt="BERT 預訓練的數學：注意力與位置編碼" loading="lazy"><figcaption><b>講義第 28 頁</b>　堆疊的自注意力層、詞元嵌入（把詞片段轉成數字）、位置編碼。</figcaption></figure>
+<figure><img src="img/w2/s29.jpg" alt="BERT 預訓練的損失函數" loading="lazy"><figcaption><b>講義第 29 頁</b>　MLM 損失與 NSP 損失。</figcaption></figure>
+</div>
+
+<h3>3.3　領域專用的 BERT：BioBERT 與 Clinical BERT</h3>
+<p>第 30 頁的關鍵洞見：<mark>一般的 BERT 搞不懂醫學術語與縮寫。</mark>「The patient has AFib.」一般 BERT 可能把 AFib 當成一個陌生的字；Clinical BERT 知道 AFib＝Atrial Fibrillation（心房顫動）。因此出現了在醫學文字上繼續訓練的版本：</p>
+<table class="stack"><thead><tr><th>模型</th><th>訓練語料</th><th>擅長</th></tr></thead><tbody>
+<tr><td><b class="t" data-k="biobert">BioBERT</b>（2019）</td><td>PubMed 摘要＋PMC 全文（講義寫超過 2,900 萬篇文章）</td><td>生醫文獻中的實體辨識與關係擷取（例如基因－疾病、藥物－藥物交互作用）</td></tr>
+<tr><td><b class="t" data-k="clinicalbert">Clinical BERT</b>（講義標 2020）</td><td><b class="t" data-k="mimic">MIMIC‑III</b> 的臨床病歷</td><td>病人病歷分析，例如去識別化、診斷預測</td></tr>
+</tbody></table>
+<p class="note">補充說明，讓你讀原文時不混淆：① Clinical BERT 其實有兩篇 2019 年的同名工作——Alsentzer 等人（以 BioBERT 為起點，再用 MIMIC‑III 病歷繼續預訓練）與 Huang 等人的 ClinicalBERT（用來預測 30 天再入院）。② 講義寫 Clinical BERT 是在 MIMIC‑III 上「fine‑tuned」，更精確的說法是<b>繼續預訓練</b>（continued / domain‑adaptive pre‑training）：仍然做 MLM 這類自監督任務，只是換成醫療語料，還沒有針對特定任務。之後才會針對任務做真正的微調。</p>
+<div class="callout"><b class="h">對你的研究有什麼意義？</b>英文的 Clinical BERT 不會懂中文病歷，也不熟悉台灣病歷常見的中英夾雜寫法（例如「病人 c/o chest tightness，PE 無明顯異常」）。若要在本土病歷上應用，通常需要用本地語料繼續預訓練，或至少用本地標註資料微調，並在外部醫院驗證——這呼應第 1 週「外部複製很難」的提醒。</div>
+
+<h3>3.4　微調 BERT：讓通才變專科</h3>
+<p>第 31 頁：<b>微調</b>＝針對特定任務調整預訓練好的 BERT 權重。流程：</p>
+<ol>
+<li>在 BERT 上方加一個任務專用的層（分類器、NER、問答的「<b class="t" data-k="head">輸出頭</b>」等）。</li>
+<li>把有標註的醫療資料（例如 MIMIC‑III、PubMed）餵進 BERT。</li>
+<li>用監督式損失函數訓練（例如分類任務用交叉熵）。</li>
+</ol>
+<p>不同任務接不同的頭：</p>
+<ul>
+<li><b>命名實體辨識</b>：在每個詞元的嵌入上接一個線性層，對每個詞元分類（B／I／O）。</li>
+<li><b>醫學文本分類</b>：通常拿 [CLS] 的向量接分類器，例如判斷一份出院摘要是否提到吸菸。</li>
+<li><b>醫學問答</b>：講義寫的是「編碼器－解碼器、輸出一段序列」；第 32 頁則列出另一種常見做法——<b class="t" data-k="span">片段預測</b>，在給定的文章中找出答案的起點與終點。</li>
+</ul>
+<p>第 32 頁的損失函數：</p>
+<div class="eq">$$\text{NER：}L=-\sum_{i=1}^{N}y_i\log P(y_i)+(1-y_i)\log(1-P(y_i))$$
+$$\text{分類：}L=-\sum_i y_i\log P(y_i\mid x_i)\qquad \text{片段預測：}L=-\sum_i\big[\log P(\text{start}_i)+\log P(\text{end}_i)\big]$$</div>
+<p>三個式子其實都是交叉熵的不同寫法。最佳化使用 <b class="t" data-k="adam">Adam 最佳化器</b>並搭配學習率衰減。</p>
+<p class="mini">補充：BERT 原論文建議的微調設定是學習率約 2×10⁻⁵ 到 5×10⁻⁵、訓練 2–4 個 epoch（把整個訓練集看過幾遍）。學習率太大，會把預訓練學到的知識「洗掉」（災難性遺忘）。另外，第 32 頁的 NER 式子是二元交叉熵的形式；實務上 NER 每個詞元有多個類別，通常用多類別的交叉熵。</p>
+<figure><img src="img/w2/s32.jpg" alt="微調 BERT 的損失函數" loading="lazy"><figcaption><b>講義第 32 頁</b>　NER、醫學文本分類、醫學問答（片段預測）的損失函數。</figcaption></figure>
+<p>講義的例子把第 1 週接起來：<mark>臨床試驗配對——微調過的 BERT 可以從病人的病歷文字預測是否符合試驗資格</mark>（COMPOSE 就用 BERT 來編碼收案條件）。</p>
+<div class="key"><strong>本節一句話</strong>BERT ＝ Transformer 編碼器＋遮字猜字（MLM）＋下一句預測（NSP）的自監督預訓練；BioBERT、Clinical BERT 用醫學語料繼續預訓練，讓模型懂術語與縮寫；最後在任務頂端接一個頭、用少量標註資料微調。</div>
+<label class="done"><input type="checkbox" data-done="s3">這一節我讀完了</label>
+</div></section>
+
+<section id="s4"><div class="wrap">
+<h2>4　堆疊編碼器與堆疊解碼器：BERT 與 ChatGPT 的分家</h2>
+<p class="lead">同樣是 Transformer，只取左半（編碼器）就成了 BERT，只取右半（解碼器）就成了 GPT。這一節說明兩者的結構差異、各自擅長什麼，以及 ChatGPT 怎麼訓練。</p>
+<h3>4.1　三種 Transformer 家族</h3>
+<p>先用一張表把全貌講清楚（這張表是補充整理，便於對照講義第 33–38 頁）：</p>
+<table class="stack"><thead><tr><th>架構</th><th>代表模型</th><th>注意力方向</th><th>擅長</th></tr></thead><tbody>
+<tr><td><b class="t" data-k="enconly">只有編碼器</b></td><td>BERT、BioBERT、Clinical BERT</td><td>雙向：每個詞看得到左右所有詞</td><td>理解型任務：分類、NER、檢索、片段式問答</td></tr>
+<tr><td><b class="t" data-k="deconly">只有解碼器</b></td><td>GPT 系列（ChatGPT）、LLaMA</td><td>單向：每個詞只看得到自己和左邊的詞</td><td>生成型任務：對話、寫作、摘要、自由作答</td></tr>
+<tr><td><b class="t" data-k="encdec">編碼器－解碼器</b></td><td>原始 Transformer、T5、BART</td><td>編碼器雙向；解碼器單向＋交叉注意力</td><td>「輸入一段、輸出另一段」：翻譯、摘要、報告生成</td></tr>
+</tbody></table>
+<p class="note">講義第 34 頁寫「標準 Transformer 模型（BERT、T5）使用編碼器－解碼器架構」。更精確地說，T5 是編碼器－解碼器，BERT 只有編碼器（上表第一列）。</p>
+
+<h3>4.2　堆疊編碼器：一層一層精煉理解</h3>
+<p>第 34–35 頁的「堆疊」指的是把同樣的層重複疊很多次。堆疊編碼器的每一層：</p>
+$$H^{(l)}=f\big(H^{(l-1)},A^{(l)}\big)$$
+<p>\(H^{(l)}\) 是第 \(l\) 層的輸出，\(A^{(l)}\) 是該層的自注意力，\(f\) 是轉換函數（注意力＋前饋網路）。每一層都拿上一層的結果再精煉一次，形成<mark>由淺到深的階層式表徵</mark>：研究發現 BERT 較低的層比較編碼詞性等語法資訊，較高的層比較編碼語意與任務相關資訊（和 ELMo 的直覺一致）。講義指出這對醫學實體連結（把病歷中的「心梗」連到標準術語）與結構化文字理解特別重要。</p>
+<h3>4.3　堆疊解碼器：一層一層精煉生成</h3>
+<p>第 36 頁：堆疊解碼器的每一層：</p>
+$$G^{(l)}=g\big(G^{(l-1)},C,A^{(l)}\big)$$
+<p>\(C\) 是編碼器產生的表徵。解碼器有兩種注意力：</p>
+<ul>
+<li><b>自注意力</b>：看自己<b>已經產生</b>的詞元（不能看未來）。</li>
+<li><b>交叉注意力</b>：Query 來自解碼器、Key 和 Value 來自編碼器，讓生成的每一步都能回頭「查」輸入。例如生成放射科報告時，每寫一個字都回頭看影像特徵。</li>
+</ul>
+<p>講義的說法是：解碼器堆疊越深，越能精煉生成的文字、避免前後不連貫。應用例子包括機器翻譯、醫學報告生成（結構化摘要）、多輪對話的聊天機器人。</p>
+<div class="pair">
+<figure><img src="img/w2/s35.jpg" alt="堆疊編碼器" loading="lazy"><figcaption><b>講義第 35 頁</b>　堆疊編碼器：多頭注意力讓每個頭擷取不同表徵。</figcaption></figure>
+<figure><img src="img/w2/s36.jpg" alt="堆疊解碼器" loading="lazy"><figcaption><b>講義第 36 頁</b>　堆疊解碼器：自注意力＋交叉注意力。</figcaption></figure>
+</div>
+
+<div class="widget" id="maskW">
+<h4>互動：雙向注意力 vs. 因果遮罩</h4>
+<p class="sub">每一列是「正在處理的詞」，每一行是「可以看的詞」。深色＝可以看，空白＝被遮住。</p>
+<div class="btns" id="maskBtns"><button type="button" class="on" data-m="enc">編碼器（BERT）</button><button type="button" data-m="dec">解碼器（GPT）</button></div>
+<div id="maskGrid" class="scroll"></div>
+<p id="maskTxt" class="mini" style="margin-top:8px"></p>
+</div>
+
+<h3>4.4　ChatGPT：解碼器的實戰</h3>
+<p>第 37 頁：ChatGPT（GPT 系列）<mark>只用解碼器</mark>，和只用編碼器的 BERT 相反。它採用自迴歸生成，一次預測一個詞元：</p>
+$$P(w_t\mid w_{&lt;t})=\text{softmax}(W_o h_t)$$
+<ul>
+<li>\(h_t\)：Transformer 在時間點 \(t\) 的隱藏狀態（已經讀過 \(w_1\) 到 \(w_{t-1}\)）。</li>
+<li>\(W_o\)：學到的權重矩陣，把隱藏狀態投影成「詞彙表中每個詞的分數」。</li>
+<li><b class="t" data-k="causalmask">因果自注意力</b>：未來的詞元被遮住，避免偷看答案（上面的互動圖）。</li>
+<li>溫度與 top‑k 取樣：控制回答的多樣性（第 3 週詳細介紹）。</li>
+</ul>
+<p>為什麼這對 NLP 有效？講義的說法是：解碼器能捕捉長距離依賴，所以 ChatGPT 擅長對話生成。</p>
+<h3>4.5　訓練與微調一個生成模型</h3>
+<p>第 38 頁：ChatGPT 的訓練包含預訓練＋微調。</p>
+<ol>
+<li><b>預訓練（非監督）</b>：在海量文字上做<b class="t" data-k="clm">因果語言模型</b>訓練：$$L=-\sum_t\log P(w_t\mid w_{&lt;t})$$ 這就是第 1 週「預測下一個詞」的交叉熵。</li>
+<li><b>微調（講義稱 Supervised RLHF）</b>：由人類標註者替回答評分，再用強化學習最佳化模型行為：$$L=-\sum_t R(y_t)\log P(y_t\mid x_t)$$ \(R(y_t)\) 是依回答品質給的獎勵。白話：好回答（獎勵高）的機率被推高，差回答的機率被壓低。</li>
+</ol>
+<p>關鍵創新是<b class="t" data-k="rlhf">基於人類回饋的強化學習</b>（RLHF），讓 ChatGPT 的回答符合人類的期待。</p>
+<div class="supp"><strong>補充：實際的 RLHF 三步驟</strong>講義的式子是一個簡化版（獎勵加權的對數概似）。OpenAI 2022 年 InstructGPT 論文中的流程通常分三步：① <b>監督式微調</b>：請標註者寫示範回答，讓模型模仿；② <b>訓練獎勵模型</b>：讓模型對同一題產生多個回答，請標註者排序好壞，再訓練一個模型學會預測人類的偏好分數；③ <b>強化學習</b>：用獎勵模型打分數，以 PPO 演算法調整語言模型，同時限制它不要偏離原本的模型太遠。第 4 週會詳細介紹。</div>
+<figure><img src="img/w2/s38.jpg" alt="生成模型的訓練與微調" loading="lazy"><figcaption><b>講義第 38 頁</b>　預訓練用因果語言模型損失；微調用人類回饋的獎勵加權。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>BERT 是雙向的「閱讀者」，適合理解與分類；GPT 是單向的「寫作者」，靠因果遮罩一次生成一個詞元，再用 RLHF 對齊人類偏好；編碼器－解碼器則用交叉注意力把「讀」和「寫」接起來。</div>
+<label class="done"><input type="checkbox" data-done="s4">這一節我讀完了</label>
+</div></section>
+
+<section id="s5"><div class="wrap">
+<h2>5　臨床應用與挑戰：醫學問答與人機評估迴圈</h2>
+<p class="lead">模型會寫字之後，最自然的應用就是回答醫學問題。但「答得像」不等於「答得對」。這一節談醫學問答為什麼難、Med‑PaLM 2 怎麼評估，以及評估為什麼必須是一個持續的人機迴圈。</p>
+<h3>5.1　醫學問答是什麼？為什麼難？</h3>
+<p>第 40 頁：<b class="t" data-k="medqa">醫學問答</b>＝從證據回答臨床問題。</p>
+<ul>
+<li><b>輸入</b>：問題＋病人情境＋參考來源（臨床指引、類似 UpToDate 的資料庫、論文）。</li>
+<li><b>輸出</b>：答案＋支持的證據（理想上要附引用）。</li>
+</ul>
+<p>兩種主要模式：<b>檢索</b>（找到正確的段落）與<b>推理</b>（把證據連結到臨床上正確的結論）。第 3 週的檢索增強生成就是把兩者結合。</p>
+<p>為什麼比一般問答難？</p>
+<ul>
+<li>問題常常模稜兩可、缺少情境（「這個藥可以吃嗎？」——什麼病人？腎功能如何？）。</li>
+<li>錯誤的後果嚴重（安全性）。</li>
+<li>好的答案需要<mark>理由，而不只是流暢</mark>。</li>
+</ul>
+<h3>5.2　Med‑PaLM 2：接近專家等級的醫學問答</h3>
+<p>第 41 頁（Singhal et al., <i>Nature Medicine</i> 2025）：</p>
+<ul>
+<li><b>做了什麼</b>：Med‑PaLM 2，以 PaLM 2 為基礎模型、經醫學微調，再加上提示策略的改進。</li>
+<li><b>怎麼評估</b>：(a) 選擇題考試——<b class="t" data-k="medqaset">MedQA</b>（美國醫師執照考試 USMLE 風格）；(b) 長篇的一般民眾健康問題，由醫師依多個臨床效用面向評分。</li>
+<li><b>主要結果</b>：MedQA 正確率 86.5%（前一代 Med‑PaLM 為 67.2%）；在 1,066 題民眾健康問題中，醫師在 9 個面向中有 8 個面向較偏好 Med‑PaLM 2 的回答，勝過醫師自己寫的回答。</li>
+<li><b>教學重點</b>：基準測試顯示的是「知識」；作者強調要用<b>人類依評分準則的評估</b>來確認安全性與實用性。</li>
+</ul>
+<p class="note">講義第 5 頁的長條圖（高品質回答特質：更符合共識、更好的閱讀理解、更好的知識回憶、更好的推理）就是這個人類評估的結果：橘色是偏好 Med‑PaLM 2、藍色是偏好醫師、中間是平手。</p>
+<div class="callout"><b class="h">批判性閱讀提醒</b>「選擇題考高分」和「在真實病人身上安全有用」之間有很大的距離：考題有標準答案、資訊完整，真實門診則資訊不全、需要追問、要考慮病人偏好。另外，大型模型可能在預訓練時「看過」公開的考題（資料污染），使分數被高估。這正是講義強調人類評估的原因。</div>
+
+<h3>5.3　人機評估迴圈</h3>
+<p>第 42 頁：<b class="t" data-k="hailoop">人機評估迴圈</b>的意思是<mark>人類是系統的一部分，而不只是最終使用者</mark>：人類定義評分準則、稽核錯誤、重新校正模型行為；評估不是做一次就結束，而是反覆進行的。迴圈有五步：</p>
+<ol>
+<li><b>定義目標＋評分準則</b>：什麼叫「好」？</li>
+<li><b>產生模型輸出</b>，並記錄結果。</li>
+<li><b>人類依評分準則審查</b>：多位審查者。</li>
+<li><b>錯誤分析</b>：審查者之間與審查者自己前後的變異。</li>
+<li><b>重新評估</b>：重跑實驗，回到第 1 步。</li>
+</ol>
+<figure><img src="img/w2/s42.jpg" alt="人機評估迴圈" loading="lazy"><figcaption><b>講義第 42 頁</b>　Kuling et al., NEJM AI 2025。</figcaption></figure>
+<p><b>為什麼醫學特別需要這樣？</b></p>
+<ul>
+<li>「標準答案」常常有雜訊或主觀（連專家之間也會意見不同）。</li>
+<li>安全性需要持續監測模型<b class="t" data-k="drift">漂移</b>與罕見的失敗。</li>
+<li>公平性：必須刻意檢查各次族群（年齡、性別、種族、醫院）的表現。</li>
+</ul>
+<p><b>要量什麼？</b></p>
+<ul>
+<li><b>準確度＋可靠度（一致性）</b>：模型與人類、人類與人類之間的<b class="t" data-k="kappa">一致性</b>。</li>
+<li><b class="t" data-k="calib">校準</b>：模型的信心程度和實際正確率是否相符？</li>
+<li><b>錯誤類型</b>：錯在哪、為什麼錯。</li>
+</ul>
+<div class="widget" id="kapW">
+<h4>互動：計算兩位評分者的 Cohen's κ</h4>
+<p class="sub">例如「LLM」與「人類助教」各自判斷 100 份簡答題是否及格。輸入四格的人數（預設為示意數字）。</p>
+<div class="grid2" style="align-items:center">
+<table class="mat" id="kapT"><tr><td></td><td>人類：及格</td><td>人類：不及格</td></tr>
+<tr><td>LLM：及格</td><td><input type="number" min="0" value="40" data-c="a" style="width:5em;font-size:16px"></td><td><input type="number" min="0" value="5" data-c="b" style="width:5em;font-size:16px"></td></tr>
+<tr><td>LLM：不及格</td><td><input type="number" min="0" value="7" data-c="c" style="width:5em;font-size:16px"></td><td><input type="number" min="0" value="48" data-c="d" style="width:5em;font-size:16px"></td></tr></table>
+<div id="kapOut"></div>
+</div>
+</div>
+<div class="supp"><strong>校準白話版</strong>如果一個模型對 100 題都說「我有 90% 把握」，那這 100 題應該大約有 90 題答對。若實際只對了 60 題，模型就是「過度自信」，即使整體準確率不錯，也很危險——醫師可能因為模型很有把握而不再檢查。常用的檢查方式是校準圖（把預測機率分組，畫「預測機率 vs. 實際比例」），和流病風險模型的校準（例如 Hosmer–Lemeshow 檢定、校準斜率）是同一個概念。</div>
+<h3>5.4　案例：用 LLM 批改醫學院的簡答題</h3>
+<p>第 43 頁是講者團隊自己的研究（Kuling et al., NEJM AI 2025）：</p>
+<ul>
+<li><b>使用情境</b>：讓 LLM 依明確的評分準則批改醫學生的簡答題，並與人類評分者比較、量化一致性。</li>
+<li><b>迴圈的樣子</b>：設計評分準則 → LLM 批改 → 人類抽查 → 修改提示詞或評分準則 → 重新測試可靠度。</li>
+<li><b>主要洞見</b>：在評分準則的約束下，LLM 的批改可以很一致；人類監督能抓到邊緣案例，讓標準保持穩定。</li>
+<li><b>為什麼重要</b>：把評估變成一個<mark>可運作的工作流程，而不是做一次的基準測試</mark>。</li>
+</ul>
+<div class="key"><strong>本節一句話</strong>醫學問答需要檢索加推理，而且答案要有理由；Med‑PaLM 2 在考題上達 86.5%，但真正的評估要靠人類依評分準則反覆審查——量一致性、校準與錯誤類型，並持續監測漂移與各次族群的公平性。</div>
+<label class="done"><input type="checkbox" data-done="s5">這一節我讀完了</label>
+</div></section>
+
+<section id="s6"><div class="wrap">
+<h2>重點回顧：翻開卡片考考自己</h2>
+<div class="recap">
+<button class="flip" type="button"><div class="in"><div class="f"><b>one‑hot 的根本問題？</b><span>點我翻面</span></div><div class="b">任兩個詞的距離都一樣，向量沒有語意；維度又等於詞彙量，非常稀疏。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>CBOW 與 skip‑gram 差在哪？</b><span>點我翻面</span></div><div class="b">CBOW 用上下文猜中間詞；skip‑gram 用中間詞猜上下文。兩者都用 softmax，skip‑gram 常用負採樣避免對整個詞彙表算分母。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>ELMo 比 word2vec 多了什麼？</b><span>點我翻面</span></div><div class="b">上下文：用雙向 LSTM 讀整句，同一個詞在不同句子有不同向量（醫療口罩 vs. 派對面具）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>為什麼除以 √dₖ？</b><span>點我翻面</span></div><div class="b">維度越高內積越大，softmax 會過度集中、梯度變小；縮放讓分數維持在合理範圍。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>為什麼需要位置編碼？</b><span>點我翻面</span></div><div class="b">注意力不在乎順序；必須把位置資訊加到嵌入上。原始 Transformer 用正弦波，BERT 用可學習的位置嵌入。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>Transformer 的優點與代價？</b><span>點我翻面</span></div><div class="b">優點：可平行、任兩詞路徑長度 1。代價：計算量隨序列長度平方成長，因此有輸入長度上限（BERT 為 512 詞元）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>BERT 的兩個預訓練任務？</b><span>點我翻面</span></div><div class="b">MLM：遮 15% 的詞讓模型猜；NSP：判斷 B 句是否接在 A 句後面。兩者都是交叉熵。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>Clinical BERT 為何必要？</b><span>點我翻面</span></div><div class="b">一般 BERT 不懂醫學縮寫與術語（AFib）；在 MIMIC‑III 病歷上繼續預訓練後，對病歷分析、去識別化、診斷預測更好。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>BERT vs. GPT 一句話？</b><span>點我翻面</span></div><div class="b">BERT 只有編碼器、雙向，擅長理解；GPT 只有解碼器、因果遮罩、自迴歸，擅長生成。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>人機評估迴圈要量什麼？</b><span>點我翻面</span></div><div class="b">準確度與一致性（如 κ）、校準（信心是否符合正確率）、錯誤類型；並持續監測漂移與次族群公平性。</div></div></button>
+</div>
+<label class="done"><input type="checkbox" data-done="s6">重點回顧完成</label>
+</div></section>
+
+<section id="s7"><div class="wrap">
+<h2>名詞表</h2>
+<p>本週出現的名詞，依出現順序排列（含第 1 週已介紹、本週再次出現者）。可輸入中文或英文搜尋。</p>
+<input class="gs" id="gs" type="search" placeholder="搜尋名詞，例如：位置編碼、MLM、kappa" aria-label="搜尋名詞">
+<div class="gl" id="gl"></div>
+</div></section>
+
+<section id="s8"><div class="wrap">
+<h2>自我測驗：15 題選擇題</h2>
+<p>每題選一個答案，選完會立刻顯示對錯與解析。</p>
+<div id="quiz"></div>
+<div class="score"><span id="sc">已作答 0／15　答對 0 題</span><button type="button" id="reset">重新作答</button></div>
+</div></section>
+<footer><div class="wrap">本週依哈佛 AIM 2 第 2 講投影片（Grey Kuling）改寫。標示「補充」的段落為依原始論文或通用知識補充的內容；互動工具中的數值為教學示意。投影片截圖版權屬原作者，僅供個人學習。</div></footer>

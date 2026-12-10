@@ -1,0 +1,509 @@
+<header class="hero">
+  <div class="wrap">
+    <small>Harvard BMIF 203 / BMI 702 · AIM 2：醫學人工智慧 II · 2026 春季 · 第 1 週（講者：Marinka Zitnik）</small>
+    <h1>第 1 週　從「文字」到「病人」：臨床自然語言處理入門</h1>
+    <p>原講義主題：課程總覽、自然語言處理入門、臨床自然語言處理、醫學術語的挑戰、從電子病歷擷取概念、臨床試驗配對。本頁把 88 張投影片改寫成可以從頭讀到尾的教科書；每個第一次出現的名詞，都會在段落後附上中英文全稱與白話解釋。</p>
+    <nav class="map" aria-label="本章路線圖">
+      <a class="stop" href="#s1"><i>1</i><b>課程總覽</b><span>這門課要學什麼、怎麼評分</span></a>
+      <a class="stop" href="#s2"><i>2</i><b>生醫資料的特性</b><span>為什麼醫療 AI 現在起飛</span></a>
+      <a class="stop" href="#s3"><i>3</i><b>分散式語言表徵</b><span>機率語言模型到 Transformer</span></a>
+      <a class="stop" href="#s4"><i>4</i><b>臨床情境的 NLP</b><span>電子病歷、陷阱、試驗配對</span></a>
+    </nav>
+  </div>
+</header>
+
+
+
+
+<section id="s0"><div class="wrap">
+<h2>本章導讀</h2>
+<p class="lead">如果你是第一次接觸 AI，這一章就是你的「入口」。它不要求你會寫程式，但會帶你建立三個之後每一週都會用到的觀念：<mark>醫療資料很特別</mark>、<mark>電腦是用「機率」與「向量」來理解語言的</mark>、<mark>病歷資料能用，但處處是陷阱</mark>。</p>
+<h3>讀完這一章，你應該能夠……</h3>
+<ol>
+<li>說出這門課涵蓋的資料類型（臨床資料、網路與圖、文字、影像）與核心方法（自監督學習、預訓練與微調、多模態、生成式 AI）。</li>
+<li>用自己的話解釋「大型語言模型」的預訓練、微調、推論三個階段，以及它的四項關鍵能力。</li>
+<li>解釋分布假說，並看懂「一句話的機率」怎麼用條件機率連乘算出來。</li>
+<li>知道 N 元語法、word2vec、Transformer 各自解決了什麼問題，以及「注意力機制」的直覺。</li>
+<li>描述電子病歷的資料結構，說明為什麼「用病歷定義一個疾病」很難，並能舉例說明機器學習模型如何「作弊」。</li>
+<li>說明病人－臨床試驗配對的任務與難點，並看懂 COMPOSE 模型的架構與結果。</li>
+</ol>
+<div class="key"><strong>怎麼讀這一頁</strong>畫<span class="t" style="cursor:default">點狀底線</span>的詞都可以點，會跳出中英文全稱與解釋；第一次出現時，段落下方的藍色「新名詞」框也會直接解釋。投影片截圖可以點開放大。每節最後可以勾選「讀完了」，進度會記在你的瀏覽器裡。最後有 15 題選擇題自我測驗。</div>
+</div></section>
+
+<section id="s1"><div class="wrap">
+<h2>1　課程總覽：這門課要學什麼？</h2>
+<p>AIM 2（Artificial Intelligence in Medicine II，醫學人工智慧 II）是哈佛醫學院生物醫學資訊學系開的研究所課程，由 Marinka Zitnik 教授主授，課程研究員 Grey Kuling 負責部分醫學影像的講次。這堂課的定位不是教你寫最基本的程式，而是讓你看懂「目前最前沿的醫療 AI 是怎麼做出來的」，並親手做一個研究專題。</p>
+<h3>1.1　四類資料、四種方法、兩項影響</h3>
+<p>投影片第 3 頁把整門課的內容整理成三個層次：</p>
+<table class="stack"><thead><tr><th>層次</th><th>內容</th><th>白話說</th></tr></thead><tbody>
+<tr><td>關鍵資料型態</td><td>臨床資料；網路、圖與多模態資料；語言與文字；影像</td><td>醫院裡的病歷數字、基因與蛋白質的關係網、醫師寫的病歷文字、X 光與病理切片</td></tr>
+<tr><td>前沿演算法原理</td><td>自監督學習與遷移學習；大規模預訓練與有效率的微調；多模態學習；生成式 AI</td><td>讓 AI 先從大量沒有標註的資料「自學」，再少量教它做特定任務；讓它同時看懂文字和影像；讓它能「產生」新內容</td></tr>
+<tr><td>更廣的影響</td><td>模型評估、基準測試與部署；隱私、安全與著作權問題</td><td>模型準不準、能不能真的放進醫院用、會不會洩漏病人隱私</td></tr>
+</tbody></table>
+<p>上表裡出現了這門課最常用的幾個詞：<b class="t" data-k="ssl">自監督學習</b>、<b class="t" data-k="tl">遷移學習</b>、<b class="t" data-k="pretrain">預訓練</b>、<b class="t" data-k="finetune">微調</b>、<b class="t" data-k="mm">多模態學習</b>、<b class="t" data-k="genai">生成式 AI</b>。現在先有個印象即可，第 2 節會用圖解說明。</p>
+<h3>1.2　課程組成與評分</h3>
+<p>課程由四個部分組成：每週講課、聚焦實作課（Focused tutorials，動手操作前沿的生醫 AI 工具）、研究專題、每週閱讀測驗（每週約 2 篇醫療 AI 論文，以「有認真作答」給分，並提供參考答案讓你自我核對）。</p>
+<div class="scroll"><table><thead><tr><th>項目</th><th class="n">比重</th><th>內容</th></tr></thead><tbody>
+<tr><td>專題計畫書</td><td class="n">13%</td><td>2 頁：目標、相關研究、方法與資料、預期結果；依問題定義、可行性、主題相關性評分</td></tr>
+<tr><td>GitHub 提交紀錄</td><td class="n">10%</td><td>整學期定期把進度提交到專題的程式庫，展現穩定進展與版本控制</td></tr>
+<tr><td>期中報告與簡報</td><td class="n">15%</td><td>4 頁：進度、初步結果、下一步</td></tr>
+<tr><td>期末報告與簡報</td><td class="n">50%</td><td>9 頁：分析深度、文獻與問題定義、資料分析品質、方法、實證或理論結果</td></tr>
+<tr><td>每週閱讀測驗</td><td class="n">12%</td><td>每次 1 分；第 1 講沒有測驗</td></tr>
+</tbody></table></div>
+<p>研究專題的流程很像一篇小論文：<mark>找一個與自己興趣相關的醫學問題 → 找一個或多個資料集 → 開發、套用或改造 AI 模型 → 做實驗、和其他模型比較（基準測試）→ 分享結果</mark>。時程是第 4 週交計畫書、第 8 週期中報告、第 13 週期末報告。課程會提供 Google Colab（雲端執行 Python 的筆記本環境）訂閱。</p>
+<h3>1.3　關於使用 AI 工具的規範</h3>
+<p>這門課「支持」使用大型語言模型、生成式 AI 與寫程式的 AI 助手，但有四條原則，對任何研究生都適用：</p>
+<ul>
+<li><b>對內容負全責</b>：用 AI 產生的內容交出去，責任在你。</li>
+<li><b>明確揭露</b>：說明用了哪些 AI、幫了哪些忙、幫到什麼程度；自己仍要做批判性思考、分析與整合。</li>
+<li><b>倫理與原創</b>：不得用 AI 抄襲、冒充原創或捏造資料。</li>
+<li><b>授課者裁量</b>：某些作業可能鼓勵或禁止使用 AI。</li>
+</ul>
+<label class="done"><input type="checkbox" data-done="s1">這一節我讀完了</label>
+</div></section>
+
+
+<section id="s2"><div class="wrap">
+<h2>2　生醫資料有什麼特別？為什麼醫療 AI 現在起飛？</h2>
+<p class="lead">這一節回答兩個問題：AI 在醫療裡已經能做什麼？背後的技術推力是什麼？最後再回到一個根本問題：醫療資料和一般網路資料有什麼不一樣。</p>
+
+<h3>2.1　生醫資料的七個特性</h3>
+<p>講義的大綱第 2 點是「What makes biomedical data unique（生醫資料有什麼獨特之處）」。第 2 講開頭的複習投影片把第 1 講這部分歸納成七點，這裡先列出來，當作整章的背景：</p>
+<div class="uniq">
+<div><b>風險高，標準就高</b>醫療決策攸關生命，模型錯一次的代價遠大於推薦錯一部電影，因此對準確度、可靠度的要求更嚴格。</div>
+<div><b>本質上缺乏標註</b>大量資料（病歷文字、影像、基因序列）沒有人標好「正確答案」，請專家標註又貴又慢，所以特別需要能從無標註資料學習的方法。</div>
+<div><b>背後有因果結構</b>疾病、治療、結果之間有因果關係；只學到「相關」的模型可能在換一家醫院、換一種治療後就失靈。</div>
+<div><b>必須值得信任</b>醫師與病人需要理解、相信模型的判斷，才會真的使用它。</div>
+<div><b>類別極度不平衡</b>多數人沒有某個罕見疾病，真正重要的往往是少數「離群」個案，模型容易只學會猜多數。</div>
+<div><b>測量不一致</b>不同醫院、儀器、時間點的量測方式與單位都可能不同。</div>
+<div><b>醫療文化難改變</b>就算模型很準，要改變臨床工作流程與習慣仍需要時間與證據。</div>
+</div>
+<p class="note">說明：這七點取自第 2 講（Kuling）的「上週複習」投影片，第 1 講本身在這一段主要用實例來呈現（見下文），沒有逐條列出。</p>
+
+<h3>2.2　AI 在醫療的幾個代表性進展</h3>
+<p><b>AI 醫師：對話式診斷代理人。</b>投影片第 16 頁展示 Google 的 AMIE 系統（<i>Towards Conversational Diagnostic AI</i>）。它是一個用來問診的<b class="t" data-k="agent">AI 代理人</b>：在模擬的病史詢問中，AI 會和模擬病人對話、一邊推理一邊提問，最後給出鑑別診斷。研究者用類似醫學生考試的<b class="t" data-k="osce">客觀結構式臨床測驗</b>設計，讓病人演員分別和 AMIE 及基層醫師（PCP）以文字對話，再由專科醫師從多個面向評分。</p>
+<figure><img src="img/w1/s16.jpg" alt="AMIE 系統設計與隨機化研究設計示意圖" loading="lazy"><figcaption><b>講義第 16 頁</b>　上半部是 AMIE 的系統設計：用「模擬對話」產生訓練資料（自我對弈），再做微調；推論時會反覆推理。下半部是遠距 OSCE 的隨機化研究設計，右側雷達圖比較 AMIE 與基層醫師在多個診斷對話面向的表現。</figcaption></figure>
+
+<p><b>AI 科學家：生成式 AI 代理人。</b>第 17 頁提到生醫 AI 一個長期的雄心：做出能產生「值得諾貝爾獎」等級發現的 AI 系統，也就是所謂的 Nobel Turing Challenge（諾貝爾—圖靈挑戰）。圖中示範 AI 代理人與人類科學家一起設計能結合特定蛋白質的胜肽：AI 提出假說、建議實驗、根據實驗回饋調整，人類科學家在關鍵環節給意見。</p>
+<figure><img src="img/w1/s17.jpg" alt="AI 科學家代理人示意" loading="lazy"><figcaption><b>講義第 17 頁</b>　出自 Zitnik 團隊的 <i>Empowering Biomedical Discovery with AI Agents</i>（Cell, 2024）。黃色框是 AI 代理人的提議，綠色框是人類科學家的回饋。</figcaption></figure>
+
+<p><b>醫療體系規模的語言模型。</b>第 18 頁並列兩篇 2023 年 Nature 論文：一篇把整個醫療體系的病歷文字拿來訓練<b class="t" data-k="llm">大型語言模型</b>，證明同一個模型可以預測再入院、住院死亡、住院天數等多種臨床結果（標題直譯為「醫療體系規模的語言模型是萬用預測引擎」）；另一篇顯示大型語言模型本身就「編碼」了大量臨床知識，能回答醫學考試題。</p>
+
+<h3>2.3　推動這波進展的三股力量</h3>
+<figure><img src="img/w1/s19.jpg" alt="多模態學習、自監督學習、生成式 AI 示意圖" loading="lazy"><figcaption><b>講義第 19 頁</b>　三欄分別是多模態學習（把分子、網路等抽象成圖再做訊息傳遞）、自監督學習（遮住一部分再預測）、生成式 AI（資料增強後在嵌入空間中讓相似者靠近、相異者遠離）。</figcaption></figure>
+<p>請看圖中間那一欄，這是理解現代 AI 最重要的一張圖：</p>
+<ol>
+<li>拿一段序列（例如一段 DNA，或一句話），<b>故意遮住其中幾個位置</b>（Mask parts out）。</li>
+<li>用<b class="t" data-k="selfattn">自注意力</b>機制把整段序列編碼（Encode with self attention）。</li>
+<li>擷取每個位置的<b class="t" data-k="embedding">嵌入</b>（Extract embeddings）。</li>
+<li>讓模型<b>預測被遮住的部分</b>（Predict the masked parts）。</li>
+</ol>
+<p>這就是<mark>自監督學習</mark>：「正確答案」來自資料本身（被遮住的那個字原本是什麼），不需要人工標註。因為不需要標註，就可以拿幾十億句話、幾億條蛋白質序列來訓練——這正好解決了 2.1 節「生醫資料缺乏標註」的問題。</p>
+<p>右欄的<b>生成式 AI</b>示意的是<b class="t" data-k="contrastive">對比學習</b>：把同一張地圖做不同的變形（資料增強），模型要讓「來自同一張原圖」的嵌入彼此靠近（Attract），讓不同原圖的嵌入彼此遠離（Repel）。左欄的<b>多模態學習</b>則是把分子或關係抽象成<b class="t" data-k="graph">圖</b>，再用訊息傳遞（message passing）讓節點交換資訊，這是第 8–9 週圖神經網路的主題。</p>
+
+<h3>2.4　大型語言模型：一個大想法</h3>
+<p>第 21 頁一句話講完大型語言模型的核心：<mark>在一個巨大、沒有標註的資料集上訓練一個機器學習模型</mark>。例子包括 GPT、Gemini、Qwen（文字）、CLIP（文字＋影像，2021）、DALL‑E（由文字產生影像）、ESM（蛋白質）、Evo（DNA）。成功的原因有四個：資料、硬體、自監督學習、<b class="t" data-k="transformer">Transformer</b> 架構。</p>
+<p>這樣訓練出來的模型稱為<b class="t" data-k="fm">基礎模型</b>：它把來自各種模態的資料集中「學」進同一個模型，之後可以再改造去做各式各樣的<b class="t" data-k="downstream">下游任務</b>。</p>
+<figure><img src="img/w1/s21.jpg" alt="大型語言模型的發展脈絡" loading="lazy"><figcaption><b>講義第 21 頁</b>　左：基礎模型把文字、影像、語音、結構化資料等集中訓練，再調整到問答、情緒分析、資訊擷取、影像描述等任務。中：「詞是向量」（word2vec）→ BERT（2018/19）。右：CLIP（2021，文字＋影像）→ DALL‑E 2（2022 年 4 月）→ DALL‑E 3（2023 年 10 月）。</figcaption></figure>
+<p>這張圖可以讀成一條演化線：<mark>先學會把「詞」變成向量（2013），再學會讓向量隨上下文改變（BERT，2018），再把文字和影像放到同一個向量空間（CLIP，2021），最後能從文字「生成」影像（DALL‑E）。</mark>第 2 週會詳細講 BERT，第 3 週講生成模型，第 11 週講 CLIP。</p>
+<div class="supp"><strong>給流病背景讀者的類比</strong>傳統的風險預測模型（例如 Framingham 分數）是「一個問題、一份資料、一個模型」：要預測心血管疾病，就收一批有結果標記的世代資料，配一個 Cox 迴歸。基礎模型則反過來：先用海量、沒有標記的資料學一個「通用表徵」，之後每個新問題只需要少量標記資料去微調，甚至不用（零樣本）。好處是標記資料稀缺時仍可運作；代價是模型龐大、不透明，而且預訓練資料的偏誤會一路帶到下游任務。</div>
+<p>大型語言模型的一生分成三個階段，點卡片翻面看說明：</p>
+<div class="flips">
+<button class="flip" type="button"><div class="in"><div class="f"><b>預訓練</b><span>Pre‑training · 點我翻面</span></div><div class="b">「讀遍天下書」。以 GPT‑3 為例，用約 3000 億個<b>詞元</b>的文字，目標只有一個：<mark>預測下一個詞</mark>。例如看到「a robot must ___」，要猜出下一個詞。非常昂貴，但只做一次。結束後得到 1750 億個參數的「通才」。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>微調</b><span>Fine‑tuning · 點我翻面</span></div><div class="b">「通才進修成專科」。拿預訓練好的模型，用少量特定任務的資料再訓練一下，讓它更擅長某件事，例如英翻法，或從病歷判斷再入院風險。因為從「已經懂語言」的起點開始，需要的標註資料少很多。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>推論</b><span>Inference · 點我翻面</span></div><div class="b">「上場應用」。模型參數固定不再改變，輸入一段提示（prompt），例如「背出機器人第一定律」，模型就一個詞一個詞地產生輸出。我們日常使用 ChatGPT，就是在做推論。</div></div></button>
+</div>
+<div class="pair">
+<figure><img src="img/w1/s22.jpg" alt="預訓練示意" loading="lazy"><figcaption><b>講義第 22 頁</b>　預訓練：資料集約 3000 億詞元，目標是預測下一個字。</figcaption></figure>
+<figure><img src="img/w1/s23.jpg" alt="微調示意" loading="lazy"><figcaption><b>講義第 23 頁</b>　微調：在預訓練好的 1750 億參數上，針對特定任務再訓練。</figcaption></figure>
+</div>
+<figure><img src="img/w1/s24.jpg" alt="推論示意" loading="lazy"><figcaption><b>講義第 24 頁</b>　推論：輸入提示「Recite the first law of robotics」，GPT‑3 一個詞一個詞地產生答案。推論時參數不再改變。</figcaption></figure>
+<div class="callout"><b class="h">三個階段的成本差異</b>預訓練最貴（需要成千上萬張 GPU 跑數週到數月），通常只有大型機構做得起；微調便宜很多，研究者用一台有 GPU 的電腦或 Google Colab 就可能完成較小模型的微調；推論最便宜，但因為每產生一個詞元都要跑一次模型，大量使用時的累積成本仍可觀。這也是為什麼醫療 AI 研究大多是「拿現成的預訓練模型來微調或評估」。</div>
+<p>預訓練用到的<b class="t" data-k="token">詞元</b>、模型的<b class="t" data-k="param">參數</b>，是之後每一週都會出現的詞。</p>
+
+<h3>2.5　大型語言模型的四項關鍵能力</h3>
+<p><b>(1) 規模法則。</b><b class="t" data-k="scaling">規模法則</b>指的是：模型越大、資料越多、運算量越多，表現就以可預測的方式持續變好。第 26 頁用蛋白質語言模型 ESM‑2 示範：從 800 萬參數一路放大到 150 億參數，每一張小圖都是「小一號的模型（x 軸）vs. 大一號的模型（y 軸）」在預測蛋白質殘基接觸上的準確度。點大多落在對角線上方，表示<mark>模型變大，就學到更多蛋白質結構的知識</mark>，而且這些結構知識是從「只看序列、做自監督學習」中自己浮現的。</p>
+<figure><img src="img/w1/s26.jpg" alt="ESM-2 規模法則圖" loading="lazy"><figcaption><b>講義第 26 頁</b>　每個點是一個 PDB 蛋白質；顏色代表從小模型換到大模型時，這條序列的「偽困惑度」（pseudo‑perplexity，模型對序列有多「意外」）變化了多少。</figcaption></figure>
+<p><b>(2) 多模態。</b>第 27 頁舉兩例：左邊的 ESM3 同時以序列、結構、功能三種「詞元」訓練，能當作模擬器，生成與已知蛋白質差異很大、但仍有功能的新蛋白質；右邊是一個以知識為基礎的基礎模型，訓練資料橫跨轉錄體、物理接觸圖、分子路徑、病人亞型與治療資訊，用來預測治療適應症與禁忌症。</p>
+<figure><img src="img/w1/s27.jpg" alt="多模態例子：ESM3 與知識圖譜基礎模型" loading="lazy"><figcaption><b>講義第 27 頁</b>　左：ESM3 同時輸入序列、結構、功能三條詞元軌道，以交叉熵訓練。右：一個涵蓋 17,080 種疾病表型的多模態知識圖譜，模型（圖中標示 TxGNN）處理治療任務、預測候選藥物的適應症與禁忌症，並提供「藥物 → 疾病」的機轉路徑作為解釋。</figcaption></figure>
+<p class="mini">補充：右圖對應 Zitnik 實驗室的 TxGNN（Huang et al., <i>Nature Medicine</i> 2024），是一個以知識圖譜做藥物再利用（drug repurposing）的基礎模型；第 9 週「知識圖譜學習」會再詳談。</p>
+<p><b>(3) 零樣本推論。</b><b class="t" data-k="zeroshot">零樣本預測</b>是指：面對一個<mark>完全沒有專門訓練資料的新任務</mark>，模型憑著從其他相關任務學到的知識直接作答。第 28 頁的例子是使用者在執行當下才提出新任務：「提出一個與 Dasatinib 性質相似的化合物，找出幾個作用機轉／標靶相同的化合物，並修改成一個新穎、未受專利保護的化合物。」模型回答：AZD0530 與 Dasatinib 有相似的作用機轉，也會抑制 Fyn 激酶……。好處是：<b>成本效益</b>（減少昂貴實驗資料的需求）與<b>彈性</b>（不需特定任務資料，就能適應新疾病與亞型）。</p>
+<figure><img src="img/w1/s28.jpg" alt="零樣本推論示意" loading="lazy"><figcaption><b>講義第 28 頁</b>　右側流程：新任務在執行時由使用者動態指定 → 大型 AI 模型 → 回答。這裡的 MOA 是 mechanism of action（作用機轉）。</figcaption></figure>
+<p><b>(4) 互動性：人機協作。</b>模型可以和醫師、科學家來回對話，接受回饋再修正，像 2.2 節的 AMIE 與 AI 科學家代理人。</p>
+<div class="key"><strong>本節一句話</strong>現代醫療 AI 的核心配方是：用自監督學習在海量無標註資料上預訓練一個大模型（基礎模型），再微調或直接零樣本應用到醫療任務上；而醫療資料「高風險、缺標註、有因果結構、類別不平衡、量測不一致」的特性，決定了這個配方在醫療中必須更小心。</div>
+<label class="done"><input type="checkbox" data-done="s2">這一節我讀完了</label>
+</div></section>
+
+
+<section id="s3"><div class="wrap">
+<h2>3　分散式語言表徵：電腦怎麼「懂」文字？</h2>
+<p class="lead">電腦只看得懂數字。要讓它處理病歷或論文，第一步是把文字變成數字，而且要變得「有意義」：意思相近的詞，數字也要相近。這一節從一個語言學假說出發，經過機率語言模型，一路走到今天所有大型語言模型的骨架 Transformer。這是第 2、3 週的基礎，建議慢慢讀。</p>
+<p>整節屬於<b class="t" data-k="nlp">自然語言處理</b>的範疇；核心目標是學到好的<b class="t" data-k="distrep">分散式表徵</b>。</p>
+
+<h3>3.1　一個詞，很多意思：語境決定一切</h3>
+<p>第 31–32 頁用 Google 搜尋示範：「apple」是一個<b class="t" data-k="polysemy">多義詞</b>。輸入「grow an apple（種蘋果）」，自動完成跳出的是 tree、from seed、in a pot——水果的意思；輸入「buy an apple（買 apple）」，跳出的是 watch、gift card——蘋果公司。<mark>同一個字的意思，是由它周圍的句子脈絡決定的。</mark></p>
+<div class="pair">
+<figure><img src="img/w1/s32.jpg" alt="apple 多義詞示意" loading="lazy"><figcaption><b>講義第 32 頁</b>　同樣是 apple，前後文不同，意義就不同。</figcaption></figure>
+<figure><img src="img/w1/s34.jpg" alt="詞義與基因功能的分布假說類比" loading="lazy"><figcaption><b>講義第 34 頁</b>　左：詞的多義性；右：基因的多效性。同樣的「看鄰居判斷意義」思維可以用在基因上。</figcaption></figure>
+</div>
+<h3>3.2　分布假說</h3>
+<p><b class="t" data-k="disthyp">分布假說</b>由語言學家 Harris 在 1954 年提出：<mark>出現在相同語境中的詞，傾向於有相似的意義。</mark>Firth 在 1957 年用一句名言把它推廣開來：「一個詞的特性，取決於它的同伴。」（a word is characterized by the company it keeps）</p>
+<p>舉例：「病人服用 ___ 後血壓下降」，空格可以填 amlodipine、losartan、bisoprolol……。電腦不需要懂藥理，只要發現這些詞常出現在相似的上下文，就能推論它們「意思相近」（都是降血壓藥）。</p>
+<p>第 34 頁把這個想法搬到生物學：一個基因就像一個多義詞，在不同細胞情境下參與不同功能，這叫<b class="t" data-k="pleiotropy">基因多效性</b>；而「看一個基因和哪些基因一起作用」就能推斷它的功能，稱為基因功能的分布假說。這就是為什麼同一套 NLP 方法可以用在蛋白質、基因與病歷上。</p>
+
+<h3>3.3　語言的機率模型</h3>
+<p>第 35 頁換一個角度：與其問「這個詞是什麼意思」，不如問<mark>「這句話在自然語言中出現的機率有多高」</mark>。一個好的<b class="t" data-k="lm">語言模型</b>應該知道：</p>
+<ul>
+<li><b>語法</b>：\(p(\text{the cat purrs}) > p(\text{cat purrs the})\)，文法正確的句子機率比較高。</li>
+<li><b>語意</b>：\(p(\text{the cat purrs}) > p(\text{the cat smokes})\)，貓會呼嚕，但不會抽菸。</li>
+</ul>
+<p>第 36 頁寫下機率模型要滿足的三個條件，這裡用白話逐條解釋（\(L\) 代表「所有可能句子的集合」）：</p>
+<ol>
+<li>\(p(L)=1\)：所有可能句子的機率加起來等於 1。也就是說，模型必須把 100% 的機率「分配」給各種句子，一句多拿，其他句就少拿。</li>
+<li>可數可加性：若 \(\mathcal{E}_1,\mathcal{E}_2,\dots\) 是互不重疊的句子集合，它們聯集的機率等於各自機率的和。例如「以 the 開頭的句子」和「以 a 開頭的句子」不重疊，兩者合起來的機率就是相加。（\(\mathcal{P}(L)\) 稱為冪集合，指 \(L\) 所有子集合所成的集合。）</li>
+<li>用<b class="t" data-k="condprob">條件機率</b>把一整句話拆開——這是最重要的一條：</li>
+</ol>
+$$p(\mathbf{x}) = p(x_0)\prod_{i=1}^{L} p(x_i \mid x_1,\dots,x_{i-1})$$
+<p>白話：<mark>一句話的機率 ＝ 第一個詞的機率 × 在前面所有詞之下第二個詞的機率 × 在前面所有詞之下第三個詞的機率 × ……</mark>。這就是機率的<b class="t" data-k="chainrule">連鎖律</b>。這也正是 GPT 的工作方式：每一步都在估計「給定前文，下一個詞是什麼」。</p>
+<p>因為很多小於 1 的數字連乘會變得極小，實務上取對數，把連乘變成連加：</p>
+$$\log p(\mathbf{x}) = \log p(x_0) + \sum_{i=1}^{L}\log p(x_i \mid x_1,\dots,x_{i-1})$$
+
+<div class="widget" id="treeW">
+<h4>互動：用講義第 37 頁的機率樹算一句話的機率</h4>
+<p class="sub">句子從 BOS（beginning of sentence，句首符號）開始。點選下面任一句，看它怎麼由條件機率相乘得到。</p>
+<div class="btns" id="treeBtns"></div>
+<svg class="tree" id="treeSvg" viewBox="0 0 640 250" role="img" aria-label="機率樹"></svg>
+<p id="treeOut" style="margin:8px 0 0"></p>
+</div>
+
+<h3>3.4　模型怎麼從資料學？估計與損失函數</h3>
+<p>第 38 頁說：世界上存在一個「真正」的語言機率分布 \(p^\star\)，但我們不知道它。我們只能從一個參數化的模型家族 \(\{p_\theta \mid \theta\in\Theta\}\) 裡挑一個最接近的，\(\theta\) 就是模型的參數。挑的方法是：拿一批資料 \(\mathcal{D}=\{\mathbf{x}_1,\dots,\mathbf{x}_n\}\)，找出讓某個<b class="t" data-k="loss">損失函數</b>最小的參數：</p>
+$$\hat\theta \triangleq \arg\min_{\theta\in\Theta}\ \ell(\theta,\theta^\star)$$
+<p>因為真正的分布未知，就用資料本身當作它的近似：每個看過的句子給一樣的權重（\(\delta\) 函數在 \(\mathbf{x}_i=\mathbf{x}\) 時等於 1，否則為 0），也就是<b>經驗分布</b>。</p>
+<p>第 39 頁說明最適合的損失函數是 <b class="t" data-k="kl">KL 散度</b>：</p>
+$$\mathbb{KL}(p_{\theta^\star},p_{\hat\theta}) \triangleq \underbrace{-\sum_{\mathbf{x}\in L}p_{\theta^\star}(\mathbf{x})\log p_{\hat\theta}(\mathbf{x})}_{\text{交叉熵}} + \underbrace{\sum_{\mathbf{x}\in L} p_{\theta^\star}(\mathbf{x})\log p_{\theta^\star}(\mathbf{x})}_{-H(p_{\theta^\star})\text{，與模型參數無關}}$$
+<p>第二項只和「真實分布」有關，訓練時改不動它，所以被劃掉。<mark>最小化 KL 散度 ＝ 最小化交叉熵。</mark>這就是為什麼幾乎所有語言模型的訓練目標都叫<b class="t" data-k="ce">交叉熵</b>損失。</p>
+<div class="supp"><strong>算一次就懂：交叉熵損失的數字感</strong>
+<p>假設訓練資料中的句子是「病人 服用 華法林」，模型在看到「病人 服用」後，要預測下一個詞。對單一個正確答案來說，交叉熵就是 \(-\log p(\text{正確的詞})\)：</p>
+<table><thead><tr><th>模型給「華法林」的機率</th><th class="n">損失 −ln p</th><th>解讀</th></tr></thead><tbody>
+<tr><td>0.9</td><td class="n">0.11</td><td>幾乎猜中，損失很小</td></tr>
+<tr><td>0.6</td><td class="n">0.51</td><td>還不錯</td></tr>
+<tr><td>0.1</td><td class="n">2.30</td><td>猜得很差，損失大</td></tr>
+<tr><td>0.01</td><td class="n">4.61</td><td>幾乎完全沒想到，懲罰更重</td></tr>
+</tbody></table>
+<p style="margin:0">訓練就是把整個資料集上所有位置的損失平均起來，再調整參數讓它變小。另一個常見指標<b class="t" data-k="ppl">困惑度</b>就是平均交叉熵取指數：\(\text{PPL}=\exp(\text{平均交叉熵})\)。困惑度 10 的直覺是「模型每一步平均像在 10 個詞之間猶豫」。第 2 週提到 ESM‑2 的「偽困惑度」就是它的變形。</p></div>
+<details><summary>深入一點：為什麼是「位元」？（資訊理論的直覺）</summary>
+<p>Shannon（1948）證明：如果你用真實分布來設計編碼，平均每個符號需要的位元數是熵 \(H(p^\star)\)，這是理論最小值。若你用一個不完美的模型 \(\hat p\) 去編碼，平均會多花一些位元，多出來的就是 KL 散度。所以 KL 散度可以理解成「用錯模型所付出的額外代價」。模型越接近真實語言，額外代價越接近 0。</p>
+<p>流行病學類比：這跟用概似函數（likelihood）估計迴歸係數是同一回事——最小化交叉熵，等價於最大化資料的對數概似（maximum likelihood）。</p>
+</details>
+
+<h3>3.5　N 元語法：最簡單的語言模型</h3>
+<p>連鎖律要計算「給定前面全部的詞」的機率，但句子可以很長，組合多到無法估計。第 40 頁的解法是<b class="t" data-k="markov">馬可夫假設</b>：只看最近的幾個詞。只看前兩個詞的叫三元語法（tri‑gram），整個家族稱為 <b class="t" data-k="ngram">N 元語法</b>：</p>
+$$p(\mathbf{x}) \approx p(x_n\mid x_{n-2},x_{n-1})\,p(x_{n-1}\mid x_{n-3},x_{n-2})\cdots p(x_1)$$
+<p>代價是什麼？三元語法會認為下面四個機率<b>完全一樣</b>，因為「slept」前面兩個詞都是「the cat」：</p>
+<ul><li>p(slept | the cat)</li><li>p(slept | after lunch the cat)</li><li>p(slept | the dog chased the cat)</li><li>p(slept | except for the cat)</li></ul>
+<p>但第三句其實是「狗追貓」，睡覺的該是誰？第四句的「except」更是整個翻轉了意思。<mark>N 元語法看不到遠處的脈絡</mark>，這正是後來 word2vec 與 Transformer 要解決的問題。</p>
+
+<h3>3.6　word2vec：把詞變成向量</h3>
+<p>第 41 頁介紹 Mikolov 等人 2013 年的 <b class="t" data-k="w2v">word2vec</b>（被引用超過 5 萬次）。它把分布假說直接變成訓練任務：</p>
+<ul>
+<li><b>CBOW</b>：給周圍的詞（The cat ___ on the mat），預測中間的詞（sat）。</li>
+<li><b>Skip‑gram</b>：反過來，給中間的詞，預測周圍的詞。</li>
+</ul>
+<p>訓練完，每個詞都得到一個固定長度的向量（例如 300 個數字），稱為<b class="t" data-k="wordvec">詞向量</b>。常一起出現的詞，向量會彼此靠近。同樣的點子被推廣到網路上的節點（node2vec：在圖上隨機漫步產生「句子」）、整句話（sentence2vec）等等，所以投影片標題寫著「and many others」。</p>
+<figure><img src="img/w1/s41.jpg" alt="word2vec 與 node2vec 示意" loading="lazy"><figcaption><b>講義第 41 頁</b>　上方：由上下文預測中間詞；下方：在網路上隨機漫步，把走過的節點序列當成句子，再套用 skip‑gram。</figcaption></figure>
+<p class="note">限制：word2vec 給每個詞「一個」向量，所以 apple 不管在哪個句子都是同一個向量，無法分辨水果與公司。要解決多義詞，需要會看上下文的模型——也就是 Transformer。</p>
+
+<h3>3.7　Transformer：今日 AI 的骨架</h3>
+<p>第 42 頁稱 Vaswani 等人 2017 年的論文〈Attention is all you need〉可能是自 1986 年<b class="t" data-k="backprop">反向傳播</b>以來最有影響力的機器學習論文（引用超過 21.5 萬次）。Transformer 原本是一個「序列對序列」模型：</p>
+<ul>
+<li><b class="t" data-k="encoder">編碼器</b>把輸入序列 \((x_1,\dots,x_n)\)（先切成詞元並轉成嵌入）轉換成一串連續的表徵 \(\mathbf{z}=(z_1,\dots,z_n)\)。</li>
+<li><b class="t" data-k="decoder">解碼器</b>根據 \(\mathbf{z}\)，<b class="t" data-k="autoreg">自迴歸</b>地一次產生一個輸出符號 \(y_1,\dots,y_m\)。</li>
+</ul>
+<figure><img src="img/w1/s42.jpg" alt="Transformer 架構圖" loading="lazy"><figcaption><b>講義第 42 頁</b>　左半是編碼器、右半是解碼器，各自由「多頭注意力＋前饋網路」堆疊 N 層。</figcaption></figure>
+<p>第 43 頁點出 Transformer 的三個積木：</p>
+<ol>
+<li><b>注意力機制</b>：讓每個詞去「看」句子裡其他所有詞，決定誰對自己最重要。</li>
+<li><b class="t" data-k="posenc">位置編碼</b>：注意力本身不在乎詞的順序，所以要額外告訴模型每個詞在第幾個位置。</li>
+<li><b class="t" data-k="residual">殘差連接</b>＋<b class="t" data-k="norm">正規化</b>：讓很深的網路也能穩定訓練。</li>
+</ol>
+
+<h3>3.8　注意力機制：一種「軟性查表」</h3>
+<p>第 44 頁的公式：</p>
+$$H = \text{Attention}(QW^Q,\ KW^K,\ VW^V)$$
+<p>講義的比喻是：把它想成在一個聯想記憶中做<mark>「軟性」查表</mark>，用內積當相似度。用圖書館比喻：</p>
+<ul>
+<li><b>Q（Query，查詢）</b>：我現在想找什麼？（目前這個詞的需求）</li>
+<li><b>K（Key，鍵）</b>：每本書的書背標籤。（每個詞「我是誰」的摘要）</li>
+<li><b>V（Value，值）</b>：書的內容。（每個詞真正要傳遞的資訊）</li>
+</ul>
+<p>步驟是：Query 和每個 Key 做內積得到相似度 → 除以 \(\sqrt{d_k}\) 避免數字太大 → 經過 <b class="t" data-k="softmax">softmax</b> 變成加總為 1 的權重 → 用這些權重把所有 Value 加權平均。「軟性」的意思是：不是只挑一本書，而是每本書都讀一點，相關的讀多一點。\(W^Q, W^K, W^V\) 是模型要學的參數矩陣。</p>
+$$\text{Attention}(Q,K,V)=\text{softmax}\!\left(\frac{QK^\top}{\sqrt{d_k}}\right)V$$
+<p class="note">上面這條是原始論文中縮放內積注意力的標準寫法，講義第 44 頁只寫了它的外層形式，這裡補上內部的計算，方便理解。</p>
+<figure><img src="img/w1/s44.jpg" alt="注意力機制：軟性查表" loading="lazy"><figcaption><b>講義第 44 頁</b>　Q 對著一張 K–V 表查詢。下方寫出三個要學的投影矩陣的大小：\(W^Q,W^K\in\mathbb{R}^{d_{\text{model}}\times d_k}\)、\(W^V\in\mathbb{R}^{d_{\text{model}}\times d_v}\)。</figcaption></figure>
+<div class="supp"><strong>softmax 手算一次</strong>
+<p>假設某個 Query 和三個 Key 的分數（已除以 \(\sqrt{d_k}\)）是 2、1、0。softmax 的做法是每個數取 \(e^x\) 再除以總和：</p>
+<p class="eq">\(e^2=7.39,\ e^1=2.72,\ e^0=1.00\)，總和 11.11 → 權重 <b>0.665、0.245、0.090</b>（加總為 1）。</p>
+<p style="margin:0">如果三個 Value 分別是「華法林」「出血」「後」的向量，輸出就是 0.665×V₁＋0.245×V₂＋0.090×V₃。為什麼要除以 \(\sqrt{d_k}\)？向量維度越高，內積的數值通常越大，softmax 會變得極端（幾乎只挑一個），梯度也會變得很小、不好訓練；除以 \(\sqrt{d_k}\) 讓分數維持在合理範圍。</p></div>
+
+<div class="widget" id="attW">
+<h4>互動：看「出血」這個詞在注意誰</h4>
+<p class="sub">點選任一詞當作 Query，下方長條是它分配給每個詞的注意力權重。滑桿調整 softmax 的「溫度」。<b>數值為教學示意，不是真實模型的輸出。</b></p>
+<div class="att" id="attWords"></div>
+<div class="rows" id="attRows"></div>
+<label style="font-size:14px;color:var(--mute)">溫度（越低越集中）：<span id="tv">1.0</span><input type="range" id="temp" min="0.3" max="3" step="0.1" value="1"></label>
+</div>
+
+<p>第 45 頁用 BertViz 工具把真實模型的注意力畫出來：句子「I went to the store … at the store I bought fresh straw ##berries」，每條線代表一個詞對另一個詞的注意力，線越深越強。注意「straw」和「##berries」：模型把 strawberries 切成兩個<b>子詞</b>詞元，而注意力讓它們彼此強烈連結，重新組合成一個意思。</p>
+<figure><img src="img/w1/s45.jpg" alt="BertViz 注意力視覺化" loading="lazy"><figcaption><b>講義第 45 頁</b>　[CLS] 與 [SEP] 是 BERT 的特殊詞元，分別代表「整句開頭」與「句子分隔」。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>語言模型的本質是估計「給定前文，下一個詞的機率」，用交叉熵訓練。N 元語法只看近處，word2vec 給每個詞一個固定向量，而 Transformer 用注意力讓每個詞依照整句脈絡動態調整自己的表徵，所以能處理多義詞與長距離關係。</div>
+<label class="done"><input type="checkbox" data-done="s3">這一節我讀完了</label>
+</div></section>
+
+
+<section id="s4"><div class="wrap">
+<h2>4　臨床情境中的 NLP（上）：電子病歷能告訴我們什麼？</h2>
+<p class="lead">有了語言模型的工具，下一步是把它用在醫院裡。這一節先說明為什麼我們需要病歷資料（精準醫療），再介紹電子病歷的長相，最後用三篇經典研究說明：<mark>病歷資料很好用，但模型很容易學錯東西</mark>。</p>
+
+<h3>4.1　從「一體適用」到精準醫療</h3>
+<p>第 47 頁以心臟科為例比較兩種治療思維。左邊是<b class="t" data-k="soc">標準照護</b>：醫師做臨床評估，依標準流程（指引）給出一般化的建議，所有病人走同一條路。右邊是<b class="t" data-k="precmed">精準醫療</b>：加入多體學資訊與機器學習，做資料驅動的疾病亞型分群，再由醫師審閱後，給每一群病人最適合的藥物（圖中間是乙型阻斷劑、ACE 抑制劑、利尿劑等「治療選項空間」）。</p>
+<figure><img src="img/w1/s47.jpg" alt="標準照護與精準心臟醫學比較" loading="lazy"><figcaption><b>講義第 47 頁</b>　Johnson et al., JACC: Basic to Translational Science, 2017。</figcaption></figure>
+<p>第 48 頁畫出精準醫療的目標：在「療效 × 毒性」的平面上，把病人從混在一起的黑色人群，分出「有效且安全」（左上綠色）和「無效或有毒」（右下紅色）的人。右邊藍色框是常聽到的口號：在對的時間，給對的病人，用對的藥、對的劑量。</p>
+<figure><img src="img/w1/s48.jpg" alt="精準醫療目標：療效與毒性" loading="lazy"><figcaption><b>講義第 48 頁</b>　縱軸是療效（＋／－），橫軸是毒性。中間黑色是「一體適用」時混在一起的病人；精準醫療希望找出左上（有效、低毒性）的那群人。</figcaption></figure>
+
+<h3>4.2　為什麼需要這些目標？推論落差</h3>
+<p>第 49 頁指出一個核心問題：<b>臨床研究中的代表性不足</b>。左圖：全基因體關聯研究的參與者中，2009 年有 96% 是歐洲血統，到 2016 年仍有 81%。右圖：美國癌症臨床試驗中，少數族群、女性與高齡者的參與比例低於他們在癌症病人中的比例。</p>
+<p>結果是臨床醫師經常面臨<b class="t" data-k="infgap">推論落差</b>：在沒有證據或證據不足之處，醫師得自己「補空格」。講義列出推論落差可能造成的後果：誤診、醫療錯誤、處方錯誤、手術錯誤、治療不足或過度、不必要的檢驗；基層醫療端的推論落差可能導致癌症晚期才被診斷；抗生素誤用、少用或濫用的危機，部分也源自嚴重的推論落差。</p>
+<figure><img src="img/w1/s49.jpg" alt="代表性不足與推論落差" loading="lazy"><figcaption><b>講義第 49 頁</b>　Popejoy &amp; Fullerton, Nature 2016；Murthy et al., JAMA 2004。</figcaption></figure>
+<p>第 50–51 頁說明：精準醫療需要<mark>多層次</mark>理解健康與疾病（基因體、轉錄體、蛋白質體、微生物體、環境、生活型態、影像……），還要理解這些狀態如何<mark>隨時間演變</mark>（從出生前到死亡）。<div class="pair"><figure><img src="img/w1/s50.jpg" alt="多層次理解健康與疾病" loading="lazy"><figcaption><b>講義第 50 頁</b>　上：Topol（Cell, 2014）的多層資料圖（基因體、表觀基因體、轉錄體、蛋白質體、代謝體、微生物體、感測器、影像）。下：Topol（Nature Medicine, 2019）的「深度醫學」概念：大量輸入經深度神經網路，輸出虛擬健康指引。</figcaption></figure>
+<figure><img src="img/w1/s51.jpg" alt="從出生前到死亡的個人化基因體醫學" loading="lazy"><figcaption><b>講義第 51 頁</b>　從計畫懷孕、胎兒、新生兒、未診斷疾病、疾病預防、癌症、分子診斷與藥物基因體學，到健康餘命與分子驗屍。</figcaption></figure></div>
+第 52 頁坦白說：這種「把一個人從頭到腳、從生到死全部量化」的完整資料集並不存在。但<b class="t" data-k="rwd">真實世界資料</b>可以作為替代，其中最主要的就是電子病歷。</p>
+<figure><img src="img/w1/s52.jpg" alt="完整資料集並不存在，但真實世界資料可作為替代" loading="lazy"><figcaption><b>講義第 52 頁</b>　「量化自我」的理想：輸入（基因、環境、家族史、暴露、生活型態）→ 系統（AI）→ 輸出（治療、風險因子、疾病監測）。</figcaption></figure>
+
+<h3>4.3　電子病歷是什麼？</h3>
+<p><b class="t" data-k="ehr">電子病歷</b>（第 53 頁）：</p>
+<ul>
+<li>就是數位化的紙本病歷。</li>
+<li><mark>它設計的根本目的是「申報給付」與醫院營運</mark>，不是研究。這點非常重要，後面很多陷阱都由此而來。</li>
+<li>包含一個人與醫療體系互動期間所收集的任何資料：臨床的（診斷、處置、檢驗結果、影像、用藥、病歷紀錄）與非臨床的（人口學資料、保險、居住地、生活型態）。</li>
+<li>由不同的軟體廠商提供，例如美國的 Epic、Cerner。</li>
+</ul>
+<p>第 54 頁說明它的資料格式：通常由醫院的<b class="t" data-k="dw">資料倉儲</b>提供；往往以<b>就診（encounter）</b>為單位；依資料類型分成不同表格（人口學表、檢驗表……）；常採用<b class="t" data-k="star">星狀綱要</b>格式。</p>
+<figure><img src="img/w1/s54.jpg" alt="電子病歷資料類型與星狀綱要" loading="lazy"><figcaption><b>講義第 54 頁</b>　左下是星狀綱要範例：中間是「事實表」，四周是「維度表」。右下是病歷的四類表：人口學（姓名、地址、出生日期、種族、宗教、保險）、就診（主訴、病史、生命徵象、用藥、過敏）、檢驗（血球計數、HbA1c、生化套組）、病理（檢體類型、染色、基因標記、病理診斷）。</figcaption></figure>
+<p>實務上這代表：一位病人的資料分散在很多張表裡，靠病人編號與就診編號串起來。研究者要先把這些表「接」起來（join），再決定時間窗（例如「入院前 30 天內的最後一次肌酸酐」），才能整理成一列一個病人的分析資料。這一步往往佔掉病歷研究大部分的時間。</p>
+<p>第 55 頁依「結構化程度」把病歷分成三類：</p>
+<table class="stack"><thead><tr><th>類型</th><th>例子</th><th>對 AI 的意義</th></tr></thead><tbody>
+<tr><td><b class="t" data-k="structured">結構化資料</b></td><td>檢驗數值、用藥、診斷碼</td><td>可以直接放進統計模型，但只記錄了「被設計好要記」的欄位</td></tr>
+<tr><td>半結構化資料</td><td>智慧表單、放射科影像判讀結論、心臟超音波報告</td><td>有固定格式，但內容是文字</td></tr>
+<tr><td><b class="t" data-k="unstructured">非結構化資料</b></td><td>臨床病歷紀錄（病程記錄、出院摘要）</td><td>資訊最豐富，必須靠 NLP 才能擷取</td></tr>
+</tbody></table>
+<p>講義特別加註：<mark>電子病歷並不包含所有資料！</mark>例如病人在別家醫院的就診、沒說出口的症狀、社會處境，都可能不在裡面。</p>
+<figure><img src="img/w1/s55.jpg" alt="結構化、半結構化、非結構化病歷資料" loading="lazy"><figcaption><b>講義第 55 頁</b>　由左到右：結構化（診斷碼、檢驗表）、半結構化、非結構化的病歷文字。</figcaption></figure>
+
+<h3>4.4　電子病歷能做哪些研究？</h3>
+<p>第 56 頁列出常見用途：描述共病與流行病學趨勢、辨識疾病的亞表型、發現未知的藥物不良事件、找出症狀群集、預測用藥反應、預測疾病急性發作、輔助檢傷分類決策、追蹤治療進展與後遺症，以及與其他資料模態（基因、影像、病歷文字、生理訊號）結合。第 57 頁的心臟科總覽圖則把 AI 的角色分成研發、臨床實務、族群健康三個面向。</p>
+<figure><img src="img/w1/s57.jpg" alt="AI 在心血管醫學的角色" loading="lazy"><figcaption><b>講義第 57 頁</b>　Johnson et al., JACC 2018 的中央圖：研發（新藥發現）、臨床實務（AI 輔助診斷、治療選擇）、族群健康（精準風險分層、資源最佳化），以及多體學整合、遠距監測、延伸醫師效率等應用。</figcaption></figure>
+<p>第 58–59 頁給出一個典型的病歷機器學習流程（Johnson et al., JACC 2018）。對流病背景的讀者來說，這幾乎就是一般世代研究的流程：</p>
+<ol>
+<li>收集資料（找出相關的特徵）</li>
+<li>品質檢查（單位是否錯誤？例如 mg/dL 與 mmol/L 混用）</li>
+<li>檢查並處理缺失值</li>
+<li>做<b class="t" data-k="phenotyping">表型判定</b>並設計世代</li>
+<li>定義結果（也就是機器學習的<b class="t" data-k="label">標籤</b>）與研究期間</li>
+<li>選擇合適的機器學習技術</li>
+<li>依該技術的需求做資料前處理</li>
+<li>修正、重複</li>
+</ol>
+<figure><img src="img/w1/s59.jpg" alt="病歷機器學習流程圖" loading="lazy"><figcaption><b>講義第 59 頁</b>　資料來源（實驗、生物、環境、臨床、穿戴裝置）→ 特徵工程（格式化、清理、正規化、縮放、非監督學習、深度學習）→ 選擇演算法（迴歸、決策樹、支持向量機、神經網路、深度學習、集成方法）→ 模型開發（調參數、特徵選擇、誤差分析）→ 模型評估與預測（最佳化、交叉驗證、決策流程）→ 應用到新觀察值。</figcaption></figure>
+<div class="supp"><strong>和流病研究對照</strong>第 3 步「缺失值」與第 5 步「定義結果與研究期間」，正是流病研究最容易出錯、也最需要領域知識的地方。例如缺失往往不是隨機的（病情輕的人根本沒驗某項檢查），而「研究期間」若沒定好，就可能把結果發生後才出現的資訊拿來預測結果（資料洩漏，data leakage），讓模型看起來很準、上線後卻失靈。</div>
+
+<h3>4.5　什麼是「一個疾病」？</h3>
+<p>第 60 頁：<mark>在電子病歷裡，疾病不容易定義。</mark>同一個疾病可以用很多方式出現在病歷中（而且常常是錯的）。解方是表型判定演算法與標準化概念：從不完美的病歷資料中，準確找出具有特定可觀察特徵的病人。</p>
+<p><b>Wei 等人（JAMIA, 2016）</b>的研究（第 61–63 頁）系統性地回答了「不同資料類型定義疾病有多準」：</p>
+<ul>
+<li>比較三種資料：<b class="t" data-k="icd">國際疾病分類</b>診斷碼、基層醫療病歷紀錄（primary notes, PN）、用藥清單。</li>
+<li>選十種疾病：心房顫動、阿茲海默症、乳癌、痛風、HIV 感染、多發性硬化症、帕金森氏症、類風濕性關節炎、第 1 型與第 2 型糖尿病。</li>
+<li>依三種資料中「是否有該疾病證據」把病人分成七類，每個疾病抽 175 人做人工<b class="t" data-k="chartreview">病歷審查</b>作為黃金標準。</li>
+<li>計算每種資料類型單獨與組合時的<b class="t" data-k="ppv">陽性預測值</b>。</li>
+</ul>
+
+<div class="widget" id="ppvW">
+<h4>互動：用哪種證據定義疾病最可靠？（十種疾病的平均 PPV）</h4>
+<p class="sub">數值取自講義第 62 頁表格最下方的「Average」列。前三列為「只有」該類證據的病人；「任一」為有該類證據者（不論其他）。</p>
+<div class="btns"><button type="button" class="on" data-g="single">單一證據</button><button type="button" data-g="combo">組合證據</button><button type="button" data-g="all">全部</button></div>
+<div id="ppvBars"></div>
+</div>
+<p>結論（第 62–63 頁）：單一資料類型的 PPV 落在 0.06–0.71，不足以準確判定表型；用「兩次以上 ICD 診斷碼」可以把平均 PPV 提高到 0.84；<mark>多種資料類型組合，表現更一致也更高</mark>。實務建議：做表型判定時，請合併使用多種病歷資料類型。</p>
+<figure><img src="img/w1/s63.jpg" alt="十種疾病的資料類型重疊文氏圖" loading="lazy"><figcaption><b>講義第 63 頁</b>　每個疾病一張文氏圖，三個圓分別是 ICD 碼、基層病歷紀錄、用藥；圓的大小與重疊比例因疾病而異。</figcaption></figure>
+<div class="supp"><strong>PPV 的兩個提醒</strong><p>① PPV 只回答「被抓出來的人有多少是真的」，沒有回答「真的病人有多少被抓到」（那是敏感度）。只用「≥2 種證據」雖然 PPV 高，但可能漏掉只有一種證據的真病人。</p><p style="margin:0">② PPV 會隨盛行率改變：同一個判定規則，用在盛行率高的族群 PPV 會比較高，用在盛行率低的族群會比較低。所以從一家醫院得到的 PPV，不能直接套到另一家醫院。</p></div>
+<figure><img src="img/w1/s62.jpg" alt="Wei 2016 各疾病 PPV 表" loading="lazy"><figcaption><b>講義第 62 頁</b>　PPV ＝ 經人工審查確實罹病的人數 ÷ 所有被判定為罹病的人數。PN 為基層醫療病歷紀錄。</figcaption></figure>
+
+<h3>4.6　病歷研究的四個陷阱</h3>
+<p><b>陷阱一：外部複製不容易。</b>第 64 頁：在原始醫院（例如使用 Epic）建立的模型，到另一家醫院（例如使用 Cerner）想複製時，資料結構、編碼習慣、病人族群都不同，兩邊像在「雞同鴨講」。外部複製是必要的，卻很難做到。</p>
+<p><b>陷阱二：病歷很難完整捕捉健康狀態。</b>第 65 頁：一個完整的病人被「拆解」成人口學、就診、檢驗、病理、放射等片段存進病歷；研究者再試圖從這些片段「重建」病人，重建時必然遺漏、扭曲。</p>
+<div class="pair">
+<figure><img src="img/w1/s64.jpg" alt="外部複製困難" loading="lazy"><figcaption><b>講義第 64 頁</b>　原始醫院與複製醫院之間的溝通落差。</figcaption></figure>
+<figure><img src="img/w1/s65.jpg" alt="病人被拆解與重建" loading="lazy"><figcaption><b>講義第 65 頁</b>　病人 → 拆解成病歷 → 再試圖重建。</figcaption></figure>
+</div>
+<p><b>陷阱三：模型會學到錯誤的資訊。</b>第 66 頁引用 Agniel、Kohane、Weber 的研究（BMJ, 2018）：在 272 種檢驗中，有 233 種（86%）是「有沒有開這個檢驗」本身，不論檢驗結果如何，就和存活率有顯著關聯。在 174 種檢驗中，有 118 種（68%）是「檢驗開立的時間點」比「檢驗結果本身」更能預測存活。右圖：白血球計數的檢驗量在半夜大幅增加，而半夜做檢驗的病人三年存活率較低——因為半夜還要抽血的，通常是病情較重的住院病人。</p>
+<p>這叫做<b class="t" data-k="hcprocess">醫療流程偏誤</b>：病歷記錄的不只是病人的生理狀態，還混入了「醫療體系怎麼對待這個病人」。論文結論是：<mark>分析觀察性健康資料時，必須處理並考量醫療流程</mark>；但如果明確地建模，這些流程反而能提供病人健康狀態的線索。</p>
+<figure><img src="img/w1/s66.jpg" alt="醫療流程造成的病歷偏誤" loading="lazy"><figcaption><b>講義第 66 頁</b>　Agniel et al., BMJ 2018。右上：各時段的住院檢驗比例；右下：依檢驗時段的三年存活率。</figcaption></figure>
+
+<p><b>陷阱四：模型會「作弊」。</b>這是第 67–69 頁的經典案例（Badgeley et al., NPJ Digital Medicine, 2019）：</p>
+<ul>
+<li><b>問題</b>：髖部骨折是高齡者死亡與失能的主要原因，也是骨盆 X 光上最常被漏診的診斷；延遲診斷會導致費用更高、預後更差。</li>
+<li><b>資料</b>：9,024 位病人的 23,602 張髖部 X 光，加上病歷資料。骨折盛行率 3%（779/23,602）。骨折病人較常回報近期跌倒、較少回報疼痛。</li>
+<li><b>特徵</b>：影像（IMG）、5 個病人特徵（PT，如年齡、性別）、14 個醫院流程特徵（HP，如掃描機型號、開單優先順序、從上次檢驗到現在的時間）。</li>
+<li><b>模型</b>：訓練一個<b class="t" data-k="nn">神經網路</b>從 X 光判斷是否骨折，以 <b class="t" data-k="auc">AUC</b> 評估。</li>
+</ul>
+<div class="supp"><strong>AUC 白話版</strong>隨機挑一張有骨折、一張沒骨折的片子給模型打分數，模型給有骨折那張較高分的機率，就是 AUC。0.5 等於丟銅板，0.7–0.8 算可接受，0.8–0.9 算好，超過 0.9 算非常好（這只是常見的經驗分級）。AUC 只看「排序」對不對，不看預測機率是否準確（那叫校準，第 2 週會提到）。</div>
+<div class="widget" id="cheatW">
+<h4>互動：模型真的「看到」骨折了嗎？</h4>
+<p class="sub">點選不同的輸入組合與測試情境，看 AUC 如何變化（數值取自講義第 68 頁）。</p>
+<div class="btns" id="cheatBtns"></div>
+<div id="cheatBars"></div>
+<svg class="dag" viewBox="0 0 560 210" role="img" aria-label="干擾因子示意圖">
+<rect class="c" x="170" y="10" width="220" height="52" rx="8"/><text x="280" y="32" text-anchor="middle">干擾因子</text><text x="280" y="52" text-anchor="middle" style="font-size:12px">掃描機、開單優先順序、病情急迫度</text>
+<rect x="10" y="140" width="200" height="52" rx="8"/><text x="110" y="162" text-anchor="middle">X 光影像特徵</text><text x="110" y="182" text-anchor="middle" style="font-size:12px">（模型的輸入）</text>
+<rect x="350" y="140" width="200" height="52" rx="8"/><text x="450" y="162" text-anchor="middle">是否骨折</text><text x="450" y="182" text-anchor="middle" style="font-size:12px">（結果）</text>
+<path class="c" d="M230 62 L130 136"/><path class="c" d="M330 62 L430 136"/>
+<path d="M214 166 L344 166" stroke-dasharray="6 5"/>
+<text x="280" y="155" text-anchor="middle" style="font-size:12px;fill:var(--mute)">真正想學的</text>
+</svg>
+</div>
+<p>結果：只用影像 AUC＝0.78；加入病人特徵升到 0.86；再加醫院流程特徵升到 0.91，看起來越來越好。但研究者追問：<mark>模型是直接偵測到骨折，還是間接透過與骨折相關的干擾變數來「猜」？</mark>他們建立一個測試集，讓骨折風險在病人與醫院流程特徵之間保持平衡（也就是切斷那些捷徑），結果骨折偵測器的 AUC 只剩 0.52，<b>跟隨機亂猜差不多</b>。</p>
+<p>第 69 頁用流病語言解釋：<b class="t" data-k="confounder">干擾因子</b>（例如從上次開檢驗到現在的時間，或醫院用哪台掃描機拍 X 光）同時與兩者相關：</p>
+<ul>
+<li><b>解釋變數</b>：病人病情的急迫度，或臨床上預估的骨折風險（例如急診病人用某台機器拍）。</li>
+<li><b>結果</b>：死亡率，或 X 光像素中出現骨折樣式的可能性。</li>
+</ul>
+<p>模型學到的是「這張片子是急診那台機器拍的 → 比較可能骨折」，而不是骨頭的裂痕。這種現象在機器學習領域常稱為<b class="t" data-k="shortcut">捷徑學習</b>。</p>
+<figure><img src="img/w1/s69.jpg" alt="Badgeley 2019 干擾變數分析" loading="lazy"><figcaption><b>講義第 69 頁</b>　左圖列出各變數對骨折的勝算比；右側 ROC 與 PPV 曲線顯示在不同測試世代（橫斷面、無配對、依年齡性別配對、依 PT＋HP 配對）下表現的落差。</figcaption></figure>
+
+<h3>4.7　病歷資料的限制與細節</h3>
+<p>第 70 頁整理病歷研究的限制與偏誤（Ben Glicksberg, Mount Sinai）：疾病在病歷中不易定義；外部複製不容易；難以從病歷捕捉健康狀態；模型可能學錯資訊；模型可能作弊；模型在其他病人族群上可能失效；有偏誤的真實世界資料會造成真實世界的後果。</p>
+<p>第 71 頁的「細節條款」：</p>
+<ul>
+<li>美國（及其他地方）的醫療是分散的，病歷不會跨出單一醫療體系。</li>
+<li>病歷只記錄「有被輸入的」資料，以及「被怎麼輸入的」——<mark>垃圾進，垃圾出</mark>。</li>
+<li>病歷系統是雜亂、重複、不完整、異質、有錯誤的。</li>
+<li>處理病歷資料很困難，需要領域專業。</li>
+<li>偏誤會被一路傳遞下去。</li>
+<li>關鍵資訊編碼不佳，例如<b class="t" data-k="sdoh">健康的社會決定因素</b>。</li>
+<li>「缺失的表現型體」（the missing phenome）：圖中顯示病人在診斷、追蹤、換藥之間有大段空白（Gap），那些時間發生的事病歷看不到。</li>
+</ul>
+<figure><img src="img/w1/s71.jpg" alt="病歷的細節條款與缺失的表現型體" loading="lazy"><figcaption><b>講義第 71 頁</b>　底部時間軸：診斷 → 空白 → 追蹤 → 空白 → 換藥 → 缺失資料。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>電子病歷是精準醫療最重要的真實世界資料來源，但它是為了申報給付而設計的；疾病難以定義（請合併多種資料類型做表型判定），而且醫療流程會在資料中留下強烈的「捷徑」，模型可能學到干擾因子而不是疾病本身。</div>
+<label class="done"><input type="checkbox" data-done="s4">這一節我讀完了</label>
+</div></section>
+
+
+<section id="s5"><div class="wrap">
+<h2>5　臨床情境中的 NLP（下）：病人－臨床試驗配對</h2>
+<p class="lead">這是本章的應用案例：如何用 NLP 讀懂臨床試驗的收案條件，再拿去和病人的病歷比對，自動找出適合的受試者。</p>
+
+<h3>5.1　臨床試驗收案有多難？</h3>
+<p>第 72 頁的數據令人吃驚：</p>
+<ul>
+<li>將近 80% 的臨床研究無法如期完成，而延誤者中有 20% 延誤六個月以上。</li>
+<li>85% 的臨床試驗無法留住足夠的受試者。</li>
+<li>所有臨床試驗的平均退出率約 30%。</li>
+<li>超過三分之二的試驗中心達不到原定的收案目標。</li>
+<li>高達 50% 的試驗中心只收到一位或零位病人。</li>
+</ul>
+
+<div class="widget" id="funW">
+<h4>互動：「漏水水管」收案模型</h4>
+<p class="sub">第 73 頁把收案比喻成一條會漏水的水管：每一關都會流失病人。預設值依講義圖中的人數（100 → 31 → 13 → 8 → 7）換算；拖動滑桿看看哪一關最值得改善。</p>
+<div class="fun" id="funBars"></div>
+<div class="sl" id="funSl"></div>
+<p id="funOut" style="margin:10px 0 0"></p>
+</div>
+<figure><img src="img/w1/s73.jpg" alt="漏水水管收案框架" loading="lazy"><figcaption><b>講義第 73 頁</b>　關卡依序為預篩選、同意流程、篩選、隨機分派後退出；每一關都標示了流失比例與原因。圖右上角：整體轉換比約為「找到 12 位病人，才能隨機分派 1 位」。</figcaption></figure>
+
+<h3>5.2　任務定義</h3>
+<p><b class="t" data-k="ptm">病人－試驗配對</b>的目標（第 74 頁）：給定病人資料與試驗的<b class="t" data-k="ec">收案條件</b>，找出符合資格的病人。收案條件由<b>納入條件</b>（必須具備的特徵）與<b>排除條件</b>（不能具備的特徵）組成。病人資料可以來自縱貫性的病歷，也可以來自篩檢或問卷。</p>
+<p>講義的例子：一位 34 歲男性，有肺癌、正在用 morphine 與 docetaxel、做過 X 光。試驗的納入條件是「年齡 &gt; 18、罹患癌症、正在使用嗎啡類藥物」，排除條件是「懷孕、術後治療」。比對結果：配對成功。</p>
+<figure><img src="img/w1/s74.jpg" alt="病人紀錄與試驗收案條件配對" loading="lazy"><figcaption><b>講義第 74 頁</b>　左：病人紀錄；右：臨床試驗收案條件。</figcaption></figure>
+
+<h3>5.3　三個挑戰</h3>
+<ol>
+<li><b>概念粒度不同</b>：收案條件寫的是一般性的疾病（例如「呼吸道疾病」），病歷用的是非常具體的醫療代碼（例如「篩竇炎」的特定 ICD 碼）。兩邊要對得上，需要知道「篩竇炎屬於呼吸道疾病」。</li>
+<li><b>多對多配對</b>：一位病人可能符合多個試驗，一個試驗也要找很多病人；如果硬要把一位病人的表徵同時對齊到多個試驗的表徵，會讓模型「混淆」。</li>
+<li><b>要明確處理納入與排除</b>：納入條件描述「想要」的特徵，排除條件描述「不要」的特徵，兩者的比對邏輯相反，不能一視同仁。</li>
+</ol>
+
+<h3>5.4　COMPOSE 模型：逐步拆解</h3>
+<p>COMPOSE 全名是 <b class="t" data-k="compose">Cross‑Modal Pseudo‑Siamese Network</b>（跨模態偽孿生網路，KDD 2020）。名字已經說明一半：它有兩個分支，分別處理兩種「模態」（試驗條件的文字、病人病歷的代碼），結構相似但不共用參數（所以是「偽」<b class="t" data-k="siamese">孿生網路</b>），最後在同一個空間裡比較。用下面的步驟按鈕逐頁閱讀：</p>
+<div class="widget" id="compW">
+<div class="steps btns" id="compSteps"></div>
+<div class="stepbody" id="compBody"></div>
+</div>
+
+<h3>5.5　實驗與結果</h3>
+<p><b>資料</b>（第 83 頁）：來自 clinicaltrials.gov 的 590 個試驗，拆成 12,445 條「條件層級」的收案條件敘述；以及 2012–2018 年 83,731 位病人的病歷資料。</p>
+<p><b>條件層級配對</b>（第 84 頁）：判斷「這位病人是否符合這一條條件」。比較對象（baselines）包括 LSTM＋GloVe、LSTM＋BERT、DeepEnroll；「Reduced」是把 COMPOSE 的某個組件拿掉的簡化版，用來證明每個組件都有貢獻（這種實驗叫<b class="t" data-k="ablation">消融實驗</b>）。</p>
+<div class="scroll"><table><thead><tr><th>模型</th><th class="n">準確率</th><th class="n">AUROC</th><th class="n">AUPRC</th></tr></thead><tbody>
+<tr><td>LSTM＋GloVe</td><td class="n">0.722</td><td class="n">0.789</td><td class="n">0.784</td></tr>
+<tr><td>LSTM＋BERT</td><td class="n">0.834</td><td class="n">0.845</td><td class="n">0.840</td></tr>
+<tr><td>DeepEnroll</td><td class="n">0.869</td><td class="n">0.936</td><td class="n">0.947</td></tr>
+<tr><td>COMPOSE‑MN（消融）</td><td class="n">0.899</td><td class="n">0.955</td><td class="n">0.960</td></tr>
+<tr><td>COMPOSE‑Highway（消融）</td><td class="n">0.912</td><td class="n">0.965</td><td class="n">0.967</td></tr>
+<tr><td>COMPOSE‑\(\mathcal{L}_d\)（消融）</td><td class="n">0.939</td><td class="n">0.976</td><td class="n">0.973</td></tr>
+<tr><td><b>COMPOSE</b></td><td class="n"><b>0.945</b></td><td class="n"><b>0.980</b></td><td class="n"><b>0.979</b></td></tr>
+</tbody></table></div>
+<p>表中的 <b class="t" data-k="auroc">AUROC</b> 與 <b class="t" data-k="auprc">AUPRC</b> 是兩種常用的分類表現指標。講義第 84 頁下方另有一張依<b>臨床試驗分期</b>拆開的準確率表：COMPOSE 在第 I 期為 0.519、第 II 期 0.894、第 III 期 0.801，都高於所有比較對象；第 I 期普遍最難（其他模型最高只有 0.30）。第 I 期試驗多半在探索安全性與劑量，收案條件常很特殊（例如特定的先前治療史），因此最難配對。</p>
+<figure><img src="img/w1/s84.jpg" alt="條件層級配對結果表" loading="lazy"><figcaption><b>講義第 84 頁</b>　上表：條件層級配對的準確率、AUROC、AUPRC（± 為標準差）。下表：依試驗分期的準確率。</figcaption></figure>
+<div class="supp"><strong>AUROC 和 AUPRC 差在哪？</strong>AUROC 看的是「敏感度 vs. 1−特異度」，在陰性樣本極多時，就算偽陽性不少，特異度仍然很高，AUROC 可能看起來很漂亮。AUPRC 看的是「精確率（PPV）vs. 召回率（敏感度）」，直接反映「被模型判陽性的人有多少是真的」，在陽性很少見（類別不平衡）時更誠實。隨機猜的 AUROC 永遠是 0.5，而隨機猜的 AUPRC 約等於陽性盛行率。</div>
+<p><b>試驗層級配對</b>（第 85 頁）：判斷「這位病人是否符合整個試驗」，必須所有條件都判對，比條件層級難得多。</p>
+<div class="scroll"><table><thead><tr><th>模型</th><th class="n">整體準確率</th><th class="n">慢性病</th><th class="n">腫瘤</th><th class="n">罕見疾病</th></tr></thead><tbody>
+<tr><td>LSTM＋GloVe</td><td class="n">0.429</td><td class="n">0.179</td><td class="n">0.000</td><td class="n">0.000</td></tr>
+<tr><td>LSTM＋BERT</td><td class="n">0.546</td><td class="n">0.206</td><td class="n">0.000</td><td class="n">0.000</td></tr>
+<tr><td>Criteria2Query</td><td class="n">0.615</td><td class="n">0.510</td><td class="n">0.272</td><td class="n">0.229</td></tr>
+<tr><td>DeepEnroll</td><td class="n">0.674</td><td class="n">0.335</td><td class="n">0.000</td><td class="n">0.000</td></tr>
+<tr><td><b>COMPOSE</b></td><td class="n"><b>0.837</b></td><td class="n"><b>0.593</b></td><td class="n"><b>0.637</b></td><td class="n"><b>0.688</b></td></tr>
+</tbody></table></div>
+<figure><img src="img/w1/s85.jpg" alt="試驗層級配對結果表" loading="lazy"><figcaption><b>講義第 85 頁</b>　上表：試驗層級整體準確率（含消融版本）。下表：依疾病類別（慢性病、腫瘤、罕見疾病）的準確率。</figcaption></figure>
+<p>最值得注意的是腫瘤與罕見疾病：多數比較模型的準確率是 0，COMPOSE 仍有 0.64–0.69。這呼應 2.1 節「類別不平衡、罕見個案才是重點」的特性。</p>
+
+<h3>5.6　兩個個案</h3>
+<p><b>成功案例</b>（第 86 頁）：一個 cabozantinib 治療第 IV 級星狀細胞瘤的試驗。熱圖顯示每一條排除條件（例如「正在使用 warfarin 或其他香豆素衍生物」「懷孕或哺乳中」）把注意力放在哪個記憶槽。用藥相關的條件會看向「用藥」記憶，懷孕條件則看向「人口學」欄位——模型的注意力是合理、可解釋的。COMPOSE 對此試驗的配對率達 94%，所有比較模型都低於 50%。</p>
+<figure><img src="img/w1/s86.jpg" alt="Cabozantinib 試驗的注意力熱圖" loading="lazy"><figcaption><b>講義第 86 頁</b>　橫軸：診斷、用藥、處置三個記憶網路各 4 層，加上人口學；縱軸：試驗的 6 條條件；顏色越深表示注意力越大。</figcaption></figure>
+<p><b>困難案例</b>（第 87 頁）：一個早期非小細胞肺癌試驗（NCT02998528），所有模型準確率都低於 50%。條件包括「IB–IIIA 期可手術的非小細胞肺癌且經組織確認」「肺功能足以承受手術」「ECOG 體能狀態 0–1」等。COMPOSE 對這位病人成功判斷出 I₁ 與 E₃，但其他條件都歸為「未知」——因為肺功能、體能狀態、組織檢體可得性這類資訊，<mark>通常不在結構化的診斷、用藥、處置代碼裡</mark>，而是在病歷文字中。這又回到 4.7 節「病歷並不包含所有資料」的提醒。</p>
+<figure><img src="img/w1/s87.jpg" alt="非小細胞肺癌試驗的困難案例" loading="lazy"><figcaption><b>講義第 87 頁</b>　熱圖三列為配對、不符、未知；I 為納入條件，E 為排除條件。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>臨床試驗收案是一條處處漏水的水管；COMPOSE 用 BERT 讀懂收案條件、用依醫學分類階層組織的記憶網路表徵病人病歷，再以注意力配對，並用「納入拉近、排除推遠」的損失函數處理兩種條件，在罕見疾病與腫瘤試驗上大幅領先。</div>
+<label class="done"><input type="checkbox" data-done="s5">這一節我讀完了</label>
+</div></section>
+
+
+<section id="s6"><div class="wrap">
+<h2>重點回顧：翻開卡片考考自己</h2>
+<p>先看正面的問題，在心裡回答，再點卡片翻面對答案。</p>
+<div class="recap">
+<button class="flip" type="button"><div class="in"><div class="f"><b>自監督學習的「答案」從哪來？</b><span>點我翻面</span></div><div class="b">來自資料本身。例如把句子遮掉一個字，讓模型猜原本是什麼。因為不需要人工標註，才能用海量資料訓練，這正好適合缺乏標註的醫療資料。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>預訓練、微調、推論差在哪？</b><span>點我翻面</span></div><div class="b">預訓練：海量無標註資料、預測下一個詞、昂貴只做一次。微調：用少量任務資料再訓練。推論：參數固定，輸入提示產生輸出。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>分布假說一句話？</b><span>點我翻面</span></div><div class="b">出現在相同語境中的詞，意義相似（Harris 1954）；「看一個詞的同伴就知道它是誰」（Firth 1957）。也可延伸到基因功能。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>為什麼訓練語言模型要最小化交叉熵？</b><span>點我翻面</span></div><div class="b">理想的損失是 KL 散度，而 KL 散度 ＝ 交叉熵 − 真實分布的熵；後者與模型參數無關，所以最小化 KL ＝ 最小化交叉熵（＝最大化對數概似）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>N 元語法的致命傷？</b><span>點我翻面</span></div><div class="b">馬可夫假設只看最近幾個詞，「the dog chased the cat」和「the cat」對 slept 的預測完全相同，看不到遠處脈絡。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>注意力的 Q、K、V？</b><span>點我翻面</span></div><div class="b">Query 和每個 Key 做內積算相似度，softmax 變成權重，再加權平均 Value。像在圖書館用需求比對書背，相關的書多讀一點。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>Wei 2016 的實務建議？</b><span>點我翻面</span></div><div class="b">單一資料類型定義疾病的 PPV 只有 0.06–0.71；兩次以上 ICD 碼平均 0.84；合併多種資料類型最穩定。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>髖部骨折模型怎麼「作弊」？</b><span>點我翻面</span></div><div class="b">AUC 從 0.78 升到 0.91 是因為加入病人與醫院流程特徵；在平衡這些干擾因子的測試集上 AUC 只剩 0.52。模型學的是掃描機、急迫度等捷徑。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>病人－試驗配對的三大挑戰？</b><span>點我翻面</span></div><div class="b">概念粒度不同、多對多配對、納入與排除條件邏輯相反。COMPOSE 分別用醫學分類階層記憶網路、注意力配對、拉近／推遠的複合損失來處理。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>電子病歷最根本的限制？</b><span>點我翻面</span></div><div class="b">它是為申報給付設計的，只記錄被輸入的資料；分散、雜亂、不完整，混入醫療流程偏誤，還有「缺失的表現型體」。</div></div></button>
+</div>
+<label class="done"><input type="checkbox" data-done="s6">重點回顧完成</label>
+</div></section>
+
+<section id="s7"><div class="wrap">
+<h2>名詞表</h2>
+<p>本章出現的所有名詞，依出現順序排列。可輸入中文或英文搜尋。</p>
+<input class="gs" id="gs" type="search" placeholder="搜尋名詞，例如：注意力、PPV、confounder" aria-label="搜尋名詞">
+<div class="gl" id="gl"></div>
+</div></section>
+
+<section id="s8"><div class="wrap">
+<h2>自我測驗：15 題選擇題</h2>
+<p>每題選一個答案，選完會立刻顯示對錯與解析。分數顯示在下方。</p>
+<div id="quiz"></div>
+<div class="score"><span id="sc">已作答 0／15　答對 0 題</span><button type="button" id="reset">重新作答</button></div>
+</div></section>

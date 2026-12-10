@@ -1,0 +1,275 @@
+<header class="hero">
+  <div class="wrap">
+    <small>Harvard BMIF 203 / BMI 702 · AIM 2：醫學人工智慧 II · 2026 春季 · 第 11 週（講者：Marinka Zitnik）</small>
+    <h1>第 11 週　影像與文字的結合：CLIP、通用視覺介面與多模態大型語言模型</h1>
+    <p>原講義主題：結合影像與文字模態（CLIP）、視覺與視覺語言預訓練、在大型語言模型中建立通用視覺介面、多模態大型語言模型。第 5、6 週講的是「看影像」，第 2、3 週講的是「讀文字」；這一週把兩者接起來，並回答一個很實際的問題：<mark>為什麼每換一個任務就要重訓一個模型？能不能只用一句話就叫模型做新的事？</mark></p>
+    <nav class="map" style="--n:5" aria-label="本章路線圖">
+      <a class="stop" href="#s1"><i>1</i><b>三種模型典範</b><span>任務專用到通用</span></a>
+      <a class="stop" href="#s2"><i>2</i><b>CLIP 與對比預訓練</b><span>用文字當監督</span></a>
+      <a class="stop" href="#s3"><i>3</i><b>通用視覺介面</b><span>三條路線</span></a>
+      <a class="stop" href="#s4"><i>4</i><b>多模態 LLM</b><span>Flamingo 與 Gato</span></a>
+      <a class="stop" href="#s5"><i>5</i><b>醫療上的意涵</b><span>流病讀法</span></a>
+    </nav>
+  </div>
+</header>
+
+<section id="s0"><div class="wrap">
+<h2>本章導讀</h2>
+<p class="lead">這一章的主軸是一句話：<mark>把「標籤」換成「語言」，模型就不再被固定的類別清單綁死</mark>。傳統影像模型只會輸出它訓練過的那幾類（氣胸／非氣胸）；CLIP 之後的模型，你可以臨時給它一個從沒訓練過的類別名稱，它也能試著分類——這就是零樣本。後面的「通用介面」與「多模態 LLM」，都是沿著這條路再往前走。</p>
+<h3>本週課程事項（講義第 2 頁）</h3>
+<p>4 月 22 日前完成第 12 週閱讀測驗與 GitHub 提交檢查，並確認期末報告時段（4 月 29 日下午 3–6 點，Countway 403 室）。第 3 頁預告下週由伊利諾大學法學院 Sara Gerke 副教授講授醫療 AI 的倫理與法律議題。</p>
+<div class="supp"><strong>先備小抄：五個本週反覆出現的詞</strong>
+<p><b class="t" data-k="modality">模態</b>：資訊的種類——影像、文字、聲音、檢驗數值各是一種模態。「多模態」就是同時處理不只一種。</p>
+<p><b class="t" data-k="contrastive">對比學習</b>：不告訴模型「這是什麼」，只告訴它「這兩個是一對、那兩個不是一對」，讓成對的拉近、不成對的推遠。</p>
+<p><b class="t" data-k="zeroshot">零樣本</b>：不給任何該任務的訓練範例，直接要模型做。<b class="t" data-k="fewshot">少樣本</b>／<b class="t" data-k="icl">情境學習</b>則是在提示詞裡給幾個示範，模型不更新任何參數就照著做。</p>
+<p><b class="t" data-k="prompt">提示</b>：給模型的指令或線索。在視覺模型裡，提示不一定是文字，也可以是一個點、一個框，或一張範例圖。</p>
+<p style="margin:0"><b class="t" data-k="granularity">粒度</b>：任務的細緻程度——影像層級（這張圖是什麼）、區域層級（框出物件在哪）、像素層級（逐點描出輪廓）。</p></div>
+<h3>讀完這一章，你應該能夠……</h3>
+<ol>
+<li>區分任務專用模型、基礎模型、通用模型與指令遵循模型四種典範的訓練與使用方式。</li>
+<li>說明 CLIP 的對比預訓練如何運作，以及為什麼它能做零樣本分類。</li>
+<li>列舉改良 CLIP 的三個方向（資料規模、模型設計、目標函數）與代表方法。</li>
+<li>說明通用視覺介面的三條路線：橋接語言、統一粒度、可提示介面。</li>
+<li>描述多模態大型語言模型的三塊架構，以及 Flamingo 的少樣本能力。</li>
+</ol>
+<label class="done"><input type="checkbox" data-done="s0">這一節我讀完了</label>
+</div></section>
+
+<section id="s1"><div class="wrap">
+<h2>1　從任務專用模型到通用模型</h2>
+<h3>1.1　舊典範的困境</h3>
+<p>第 4–6 頁：<b>任務專用模型</b>在小規模、標註良好的資料上訓練。問題是——<mark>每換一個新任務、每換一個新資料集，就要重新設計一個模型</mark>：「有沒有氣胸？」一個模型，「有沒有中風？」另一個模型。</p>
+<figure><img src="img/w11/s7.jpg" alt="任務專用模型 vs 基礎模型" loading="lazy"><figcaption><b>講義第 7 頁</b>　左：任務專用模型（小規模、標註良好的資料）。右：基礎模型（在大規模、充滿雜訊的資料上預訓練，再用小規模良好標註的資料做任務專一微調）。NLP 的代表是 BERT、RoBERTa、T5；視覺語言的代表是 UNITER、OSCAR、VinVL。</figcaption></figure>
+<p>第 8–9 頁：把基礎模型微調到一個（或多個）標註良好的小規模醫療資料集上，是目前醫療 AI 最常見的做法。</p>
+<h3>1.2　四種典範</h3>
+<p>第 10–11 頁把光譜補齊：</p>
+<table class="stack"><thead><tr><th>典範</th><th>訓練方式</th><th>使用方式</th><th>代表</th></tr></thead><tbody>
+<tr><td><b>任務專用模型</b></td><td>小規模、標註良好的資料</td><td>只能做訓練過的那個任務</td><td>多數傳統醫療影像模型</td></tr>
+<tr><td><b class="t" data-k="foundation">基礎模型</b></td><td>大規模、有雜訊的資料上預訓練</td><td>再用小規模良好標註資料做任務專一<b>微調</b></td><td>BERT、RoBERTa、T5；UNITER、OSCAR、VinVL</td></tr>
+<tr><td><b>通用模型</b></td><td>大規模、有雜訊的資料上預訓練</td><td><b>零樣本</b>，或用幾個示範做<b>情境少樣本</b></td><td>LLM：GPT-3、PaLM、LLaMA；LMM：Flamingo、PaLM-E、GPT-4</td></tr>
+<tr><td><b class="t" data-k="insttune">指令遵循模型</b></td><td>大規模預訓練 ＋ 小規模、偽標註資料上的<b>指令微調</b></td><td>用自然語言指令直接交辦</td><td>NLP：ChatGPT、Alpaca、Vicuna；VL：LLaVA、MiniGPT-4、Otter</td></tr>
+</tbody></table>
+<figure><img src="img/w11/s11.jpg" alt="四種典範" loading="lazy"><figcaption><b>講義第 11 頁</b>　任務專用模型、指令遵循模型與通用模型的訓練與使用方式對照。</figcaption></figure>
+<div class="plain"><b class="h">白話說：微調 vs 零樣本 vs 情境學習</b><b>微調</b>＝重新訓練模型的參數，像讓醫師去上一門新的專科訓練；<b>零樣本</b>＝不訓練，直接下指令，像請一位全科醫師看一個他沒專門學過但能推理的狀況；<b>情境學習</b>＝在提示詞裡先給他看三個已判讀的例子，他照著做，但<b>腦袋裡的知識並沒有改變</b>——離開這段對話就忘了。</div>
+<h3>1.3　本週的三個問題</h3>
+<p>第 12 頁（這張圖在講義中出現了五次，是整堂課的地圖）把全課拆成三部分：</p>
+<ul>
+<li><b>第 1 部分</b>：如何學習影像的表徵？（影像編碼器——消費視覺資料）</li>
+<li><b>第 2 部分</b>：如何用更有彈性、可提示的介面擴充視覺模型？</li>
+<li><b>第 3 部分</b>：如何做出一個「看得見又能聊天」的大型語言模型？（影像生成——產生視覺資料）</li>
+</ul>
+<figure><img src="img/w11/s12.jpg" alt="本課地圖" loading="lazy"><figcaption><b>講義第 12 頁</b>　影像編碼器（消費視覺資料）→ LLM → 影像生成（產生視覺資料），對應本課三個部分。</figcaption></figure>
+<label class="done"><input type="checkbox" data-done="s1">這一節我讀完了</label>
+</div></section>
+
+<section id="s2"><div class="wrap">
+<h2>2　視覺與視覺語言預訓練</h2>
+<h3>2.1　四種預訓練方式</h3>
+<p>第 14 頁列出四類：<b>監督式學習</b>、<b>對比式語言－影像預訓練</b>、<b>僅影像的（非）對比學習</b>、<b class="t" data-k="mim">遮蔽影像建模</b>（MIM）。</p>
+<figure><img src="img/w11/s14.jpg" alt="四種視覺預訓練方式" loading="lazy"><figcaption><b>講義第 14 頁</b>　四種視覺預訓練典範的對照。</figcaption></figure>
+<p>第 15–16 頁談監督式學習的限制：把影像對應到一個離散標籤；<mark>人工標註昂貴，而且標籤是有限的</mark>。業界因此建立私有資料集（JFT-300M、JFT-3B、IG-3.6B，這種情況稱為弱監督預訓練）——有雜訊的弱監督，對於學習通用影像嵌入仍然非常有效。架構則從 AlexNet、ResNet、ViT 一路到 Swin。</p>
+<h3>2.2　CLIP：用網路上的文字當監督訊號</h3>
+<p>第 17 頁：<b class="t" data-k="clip">對比式語言－影像預訓練</b>的核心主張是——</p>
+<ul>
+<li>從<b>網路規模、有雜訊的文字監督</b>中學習影像表徵（不需要人工標註）。</li>
+<li>訓練方法其實很單純：就是對比學習；<mark>真正的關鍵在於大規模預訓練</mark>。</li>
+<li>下游可做<b>零樣本影像分類</b>與<b>影像－文字檢索</b>。</li>
+<li>關鍵想法：<b>影像分類可以被改寫成檢索任務</b>——只要考慮標籤名稱背後的語意。</li>
+</ul>
+<p>第 18 頁說明對比預訓練的幾何直覺：把<b>正例配對</b>（這張圖與它的描述）在潛在空間中拉近，同時把其他樣本推遠。</p>
+<figure><img src="img/w11/s18.jpg" alt="對比預訓練示意" loading="lazy"><figcaption><b>講義第 18 頁</b>　正例配對拉近、負例配對推遠。</figcaption></figure>
+<div class="plain"><b class="h">白話說：為什麼「分類＝檢索」是個漂亮的轉換</b>傳統分類器的輸出層固定是 N 個類別，想加一類就得重訓。CLIP 把類別名稱寫成一句話（「一張胸部 X 光片，顯示氣胸」），丟進文字編碼器變成向量，再看哪一句的向量跟影像向量最接近。<mark>類別從「輸出層的一格」變成「一段可以隨時改寫的文字」</mark>，所以不用重訓就能加新類別。</div>
+<div class="widget" id="clipW">
+<h4>互動：對比學習的相似度矩陣</h4>
+<p class="sub">一個批次中有 5 張影像與 5 段描述。對角線（藍框）是正確配對（正例），其餘是負例。拖動溫度參數看 softmax 後的機率如何變化。<b>示意</b>數值。</p>
+<label class="mini">溫度 τ ＝ <b id="clipTv">0.20</b>（越小越「尖銳」）<input type="range" id="clipT" min="0.05" max="1" step="0.05" value="0.2"></label>
+<div id="clipGrid"></div>
+<div id="clipOut" class="mini"></div>
+</div>
+<h3>2.3　規模很重要</h3>
+<p>第 20 頁：這個想法本身並不新，但在大規模預訓練時代才真正發揮威力（CLIP 與 ALIGN，皆為 ICML 2021）。三個「規模」都重要：</p>
+<ul>
+<li><b>資料規模</b>：常以數十億組影像－文字配對訓練。</li>
+<li><b>批次大小</b>：預設 32k。</li>
+<li><b>模型大小</b>。</li>
+</ul>
+<div class="plain"><b class="h">白話說：為什麼批次大小對對比學習特別關鍵</b>對比學習是靠「跟一堆負例比較」來學的。批次越大，每一步能看到的負例越多，判斷就越精細——就像辨識一個人，給你 5 張照片選和給你 32,000 張照片選，難度完全不同，而訓練難度高才學得好。這也是為什麼對比學習特別吃硬體。</div>
+<h3>2.4　改良 CLIP 的三個方向</h3>
+<p>第 21 頁把後續研究整理成三類：<b>資料規模擴大</b>、<b>模型設計</b>、<b>目標函數</b>。</p>
+<figure><img src="img/w11/s21.jpg" alt="改良 CLIP 的三個方向" loading="lazy"><figcaption><b>講義第 21 頁</b>　CLIP 誕生後的三類後續工作。</figcaption></figure>
+<table class="stack"><thead><tr><th>方向</th><th>代表方法</th><th>做法</th></tr></thead><tbody>
+<tr><td><b>資料規模</b>（第 22 頁）</td><td>OpenCLIP／LAION-2B；DataComp</td><td>可重現的 CLIP 訓練尺度律；開放的大規模資料集。DataComp 反過來做：<b>固定訓練方法，改成挑選資料集</b>，尋找下一代影像－文字資料</td></tr>
+<tr><td><b>模型設計（視覺導向）</b>（第 23 頁）</td><td>FLIP</td><td>訓練時<b>隨機遮掉大比例的影像區塊</b>，只編碼看得見的部分。結果：不但沒有損害表現，還提升了訓練效率</td></tr>
+<tr><td><b>模型設計（語言導向）</b>（第 24 頁）</td><td>K-Lite</td><td>把維基百科對實體的定義（外部知識）與原本的替代文字一起拿來做對比預訓練。<b>用實體描述豐富替代文字可提升表現</b></td></tr>
+<tr><td><b>目標函數</b>（第 25 頁）</td><td>FILIP</td><td>仍是雙編碼器（不是融合編碼器），但先計算<b>詞元層級</b>的相似度矩陣，再以最大池化彙整。可學到詞與影像區塊的對齊，適合視覺化</td></tr>
+</tbody></table>
+<figure><img src="img/w11/s25.jpg" alt="FILIP 的細粒度監督" loading="lazy"><figcaption><b>講義第 25 頁</b>　FILIP 以詞元層級的相似度做細粒度監督，學出詞與影像區塊的對齊。</figcaption></figure>
+<h3>2.5　對比學習在醫療影像上的證據</h3>
+<p>第 19 頁：以影像擴增做對比預訓練，可以帶來<b>標註效率</b>的提升——MoCo 預訓練改善了胸部 X 光模型的表徵與可遷移性（<i>Medical Imaging with Deep Learning</i>, PMLR 2021）。</p>
+<figure><img src="img/w11/s18.jpg" alt="對比學習" loading="lazy"><figcaption><b>講義第 18–19 頁</b>　對比學習的核心機制，以及它在胸部 X 光上帶來的標註效率提升。</figcaption></figure>
+<div class="callout"><b class="h">流病讀法：「標註效率」為什麼對醫療特別重要</b>醫療影像的標籤要由專科醫師判讀，成本極高且本身就有判讀者間變異（第 2 週的 Cohen's κ）。如果預訓練能讓你用十分之一的標註量達到相同表現，省下的不只是錢，還包括<b>減少了標註品質參差所引入的測量誤差</b>。但要注意：對比預訓練使用的「雜訊文字」若來自報告，報告本身的書寫習慣會因醫院而異，這是一種潛在的<b>場域效應</b>。</div>
+<div class="key"><strong>本節一句話</strong>CLIP 把「影像分類」改寫成「影像－文字檢索」，用網路上現成的有雜訊文字當監督，因此類別不再被輸出層綁死，可以零樣本加新類別。改良方向分三類：資料規模（LAION、DataComp）、模型設計（FLIP 遮蔽、K-Lite 外部知識）、目標函數（FILIP 詞元層級對齊）。</div>
+<label class="done"><input type="checkbox" data-done="s2">這一節我讀完了</label>
+</div></section>
+
+<section id="s3"><div class="wrap">
+<h2>3　通用視覺介面：三條路線</h2>
+<h3>3.1　從自然語言處理學到的教訓</h3>
+<p>第 28–33 頁：NLP 走過的路是「<b>統一</b>（解碼器式 LLM）→ <b>人機互動</b>（對話式 AI）」。視覺領域目前還缺這兩塊——講義直接在圖上打了兩個問號：視覺的「統一」是什麼？視覺的「人機互動」又該長什麼樣？</p>
+<figure><img src="img/w11/s33.jpg" alt="從 LLM 學到的教訓" loading="lazy"><figcaption><b>講義第 33 頁</b>　NLP：統一 → 解碼器式 LLM；人機互動 → 對話式 AI。視覺：兩個位置都還是問號。</figcaption></figure>
+<h3>3.2　視覺為什麼比較難統一？</h3>
+<p>第 34–37 頁列出三個維度的異質性：</p>
+<ul>
+<li><b>輸入型態不同</b>：時間性（靜態影像 vs 影片序列）、多模態（搭配文字、搭配聲音等）。</li>
+<li><b>任務粒度不同</b>：影像層級（分類、影像描述）、區域層級（物件偵測、指涉定位）、像素層級（分割、深度、超解析度）。</li>
+<li><b>輸出型態不同</b>：空間型（邊緣、框、遮罩）、語意型（類別標籤、描述文字）。</li>
+</ul>
+<figure><img src="img/w11/s37.jpg" alt="視覺建模的三種挑戰" loading="lazy"><figcaption><b>講義第 37 頁</b>　輸入型態、任務粒度與輸出型態的三重異質性。</figcaption></figure>
+<div class="plain"><b class="h">白話說：為什麼文字比較容易統一</b>文字任務的輸出通通可以寫成「一串字」——翻譯是一串字、問答是一串字、摘要也是一串字，所以一個「下一個字預測」的模型就能全包。視覺不是：分類要輸出一個標籤、偵測要輸出座標、分割要輸出一張遮罩圖。要統一，就得想辦法把它們全部<b>翻譯成同一種輸出格式</b>，或者<b>共用可組合的輸出零件</b>——這正是下面兩條路線。</div>
+<h3>3.3　通用視覺的演進</h3>
+<p>第 38–41 頁把這段歷史排成一張 2×2 的圖：</p>
+<table class="stack"><thead><tr><th>軸</th><th>從</th><th>到</th></tr></thead><tbody>
+<tr><td>識別範圍</td><td><b>封閉集合分類</b>：AlexNet、ResNet、ViT</td><td><b>開放世界識別</b>：CLIP、ALIGN、Florence</td></tr>
+<tr><td>任務範圍</td><td><b>專家模型</b>：偵測（Fast R-CNN）、分割（Mask R-CNN）、視覺問答（VQA）</td><td><b>通才模型</b>：Pix2Seq v2、UniTAB、OFA、Unified-IO、X-Decoder</td></tr>
+<tr><td>使用方式</td><td><b>表徵學習</b>：BEiT、MAE、DINO</td><td><b class="t" data-k="promptable">可提示介面</b>：SAM、SegGPT、SEEM</td></tr>
+</tbody></table>
+<figure><img src="img/w11/s40.jpg" alt="通用視覺的演進" loading="lazy"><figcaption><b>講義第 40 頁</b>　封閉集合分類 → 開放世界識別；專家模型 → 通才模型；表徵學習 → 可提示介面。</figcaption></figure>
+<p>第 42 頁把這三條路線整理成一個三角形，各有各的直覺與好處：</p>
+<div class="scroll"><table><thead><tr><th>路線</th><th>直覺</th><th>好處</th></tr></thead><tbody>
+<tr><td><b>開放世界：橋接視覺與語言</b></td><td>語言是共享資訊的共同空間</td><td>可<b>零樣本遷移</b>到新的詞彙</td></tr>
+<tr><td><b>通才：統一不同粒度</b></td><td>視覺本質上是多任務、多粒度的</td><td>在各種任務粒度之間建立<b>綜效</b></td></tr>
+<tr><td><b>介面：接受各種提示</b></td><td>語言、空間提示以及其他形式</td><td><b>減少表達人類意圖時的歧義</b></td></tr>
+</tbody></table></div>
+<figure><img src="img/w11/s42.jpg" alt="三條路線的三角形" loading="lazy"><figcaption><b>講義第 42 頁</b>　橋接語言、統一粒度、接受各種提示——三者互相補足。</figcaption></figure>
+<h3>3.4　路線一：橋接視覺與語言</h3>
+<p>第 44–47 頁的那張座標圖很值得記住。橫軸是<b>粒度</b>（影像 → 區域 → 像素），縱軸是<b>標籤的表示方式</b>（純標籤 → 語言）：</p>
+<div class="scroll"><table><thead><tr><th>粒度</th><th>用純標籤</th><th>用語言</th></tr></thead><tbody>
+<tr><td>影像層級：分類</td><td>ViT</td><td><b>CLIP</b></td></tr>
+<tr><td>區域層級：物件偵測</td><td>DETR</td><td><b>GLIP</b></td></tr>
+<tr><td>像素層級：分割</td><td>Mask2Former</td><td><b>MaskCLIP</b></td></tr>
+</tbody></table></div>
+<figure><img src="img/w11/s44.jpg" alt="橋接視覺與語言" loading="lazy"><figcaption><b>講義第 44 頁</b>　以粒度為橫軸、標籤表示方式為縱軸，整理各代表方法的位置。</figcaption></figure>
+<p>第 45、47 頁點出這樣做的兩個好處：</p>
+<ul>
+<li><b>把標籤換成語言，與粒度無關</b>——做法是「用概念名稱取代標籤，再用文字編碼器把所有概念當成語言詞元編碼」。</li>
+<li><b>粗粒度學到的知識可以遷移到細粒度任務</b>。</li>
+</ul>
+<p>第 48–52 頁以分割為例：分割任務分成<b>通用分割</b>（語意／實例／全景分割）與<b>指涉分割</b>（用特定文字片語指定要分割的東西）；方法上的分野包括「從 CLIP 初始化 vs 從頭訓練」「弱監督 vs 監督」「兩階段 vs 端到端」。兩個代表作：</p>
+<ul>
+<li><b>GroupViT</b>（第 49 頁）：從影像－文字配對從頭學會把語意相似的區域<b>分群</b>——用新的分群區塊做由下而上的分群，再用影像－文字監督做由上而下的視覺語意對齊。</li>
+<li><b>OpenSeg</b>（第 50–52 頁）：弱監督學習，強制文字特徵與<b>遮罩池化後</b>的影像特徵做細粒度對齊；同時從影像－文字配對與局部敘述學習，並使用預訓練好的遮罩提議網路。結論是<mark>影像－文字配對有幫助，加上局部敘述還能再提升</mark>。</li>
+</ul>
+<figure><img src="img/w11/s52.jpg" alt="OpenSeg" loading="lazy"><figcaption><b>講義第 52 頁</b>　OpenSeg 的遮罩池化與對齊機制，以及加入局部敘述後的表現提升。</figcaption></figure>
+<p>第 54–55 頁的小結：這些模型<b>能識別開放世界的概念，但多半仍是任務專用的</b>；下一步是把不同粒度的任務<b>橫向連接</b>起來。</p>
+<div class="widget" id="granW">
+<h4>互動：同一張影像、三種粒度</h4>
+<p class="sub">點選粒度，看同一個問題在三個層級上分別要輸出什麼，以及代表方法。這也解釋了為什麼視覺比文字難統一。</p>
+<div class="btns" id="granBtns"></div>
+<svg id="granSvg" class="gsvg" viewBox="0 0 460 210" role="img" aria-label="三種任務粒度示意"></svg>
+<div id="granOut" class="mini"></div>
+</div>
+<h3>3.5　路線二：統一不同粒度</h3>
+<p>第 57–58 頁：不同粒度的<b>標註資料量</b>差很多——影像層級標註最多（ImageNet、LAION），框標註次之（COCO、Objects365），遮罩標註最少（COCO、LVIS）。統一的好處是雙向的：<mark>從粗到細帶來豐富的語意，從細到粗帶來更好的定位能力</mark>。</p>
+<figure><img src="img/w11/s57.jpg" alt="不同粒度的標註量" loading="lazy"><figcaption><b>講義第 57 頁</b>　標註金字塔：影像層級最多、框次之、遮罩最少。</figcaption></figure>
+<p>第 59–60 頁：統一有兩種做法——</p>
+<ul>
+<li><b>輸出統一</b>：把所有輸出轉成<b>序列</b>，再解碼回對應的輸出格式。框＝左上與右下座標的序列；遮罩＝圍住遮罩的多邊形座標序列；關鍵點＝座標序列。代表作 <b>UniTAB</b> 與 <b>Pix2Seq v2</b>：文字與座標共用同一個詞彙表，並用<b>任務前綴</b>告訴模型現在在做哪個任務。</li>
+<li><b>功能統一</b>：最大程度共用相同的部分，但保留差異。因為視覺任務本來就不是完全獨立的——框輸出被偵測、片語定位、區域描述共用；遮罩輸出被各種分割共用；語意輸出則被幾乎所有任務共用。代表作 <b>UniPerceiver-v2</b>：用一個統一的解碼器處理許多視覺理解任務。</li>
+</ul>
+<figure><img src="img/w11/s60.jpg" alt="兩種統一方式" loading="lazy"><figcaption><b>講義第 60 頁</b>　左：輸出統一（全部轉成序列再解碼）。右：功能統一（預測共用的輸出型別，再組合成最終輸出）。</figcaption></figure>
+<h3>3.6　路線三：可提示的互動介面</h3>
+<p>第 66–67 頁：要讓視覺模型「能聊天」，介面需要兩個性質——</p>
+<ul>
+<li><b>可提示以進行情境學習</b>：不微調參數，只要提供一些情境，模型就能預測。</li>
+<li><b>互動式、對使用者友善</b>：人與 AI 之間的<b>多輪互動</b>，對完成複雜任務很重要。</li>
+</ul>
+<p>第 68–69 頁的視覺情境學習：</p>
+<ul>
+<li><b>以影像修補做視覺提示</b>：把情境範例與查詢<b>拼成同一張影像網格</b>，再要求模型把缺漏的那一格補起來。</li>
+<li><b>SegGPT</b>：把「分割一切」當成情境學習來做。</li>
+</ul>
+<p>第 70–72 頁的互動式介面：<b>SAM</b>（Segment Anything，可提示的分割）與 <b>SEEM</b>（Segment Everything Everywhere all at Once）。</p>
+<figure><img src="img/w11/s70.jpg" alt="SAM 可提示分割" loading="lazy"><figcaption><b>講義第 70 頁</b>　SAM：用點、框或文字作為提示，模型輸出對應的分割遮罩。</figcaption></figure>
+<div class="plain"><b class="h">白話說：為什麼「提示」在醫療特別有用</b>放射科醫師想要的往往不是「把整張影像所有東西都分割出來」，而是「<b>這一塊</b>幫我描出來、量一下體積」。點一下病灶就得到遮罩，比訓練一個「肝腫瘤專用分割模型」務實得多——尤其當病灶類型罕見、沒有足夠訓練資料時。代價是：結果取決於醫師點在哪裡，<b>操作者變異</b>會直接進入測量，這在量化研究中必須被當成一個誤差來源處理。</div>
+<label class="done"><input type="checkbox" data-done="s3">這一節我讀完了</label>
+</div></section>
+
+<section id="s4"><div class="wrap">
+<h2>4　多模態大型語言模型</h2>
+<h3>4.1　Gato：一個通才代理人</h3>
+<p>第 76–77 頁（Reed et al., <i>TMLR</i> 2022）：<b>Gato</b> 用<mark>同一組權重</mark>就能玩 Atari 遊戲、為影像加上描述、聊天、用真實機械手臂堆積木等等。做法是：把來自不同任務與模態的資料<b>序列化成一串扁平的詞元</b>，批次化之後交給一個類似大型語言模型的 Transformer 處理。</p>
+<figure><img src="img/w11/s77.jpg" alt="Gato 的序列化" loading="lazy"><figcaption><b>講義第 77 頁</b>　不同任務與模態的資料被序列化成同一串詞元，由單一 Transformer 處理。</figcaption></figure>
+<div class="plain"><b class="h">白話說：「序列化成詞元」是什麼意思</b>就是把所有東西都翻譯成同一種語言——一張圖切成小塊、每塊編號；一個搖桿動作編號；一句話的每個字編號。全部變成整數序列之後，模型就只需要會做一件事：<b>預測下一個整數</b>。這是目前多模態的主流策略，也是為什麼「下一個詞元預測」能延伸到影像與動作。</div>
+<h3>4.2　Flamingo：交錯的影像與文字</h3>
+<p>第 78、81 頁（Alayrac et al., NeurIPS 2022）：<b>Flamingo</b> 是一個視覺語言模型，輸入是<b>與文字交錯的視覺資料</b>，輸出是自由形式的文字。它的三塊架構是：</p>
+<table class="stack"><thead><tr><th>元件</th><th>Flamingo 的選擇</th></tr></thead><tbody>
+<tr><td>語言模型</td><td>預訓練好的 700 億參數 Chinchilla</td></tr>
+<tr><td>連接模組</td><td>Perceiver Resampler ＋ 門控交叉注意力與密集層</td></tr>
+<tr><td>視覺編碼器</td><td>預訓練好的 Normalizer-Free ResNet（NFNet）</td></tr>
+</tbody></table>
+<p>第 79–80 頁把這個架構一般化成<b>大型多模態模型</b>的通用形式：</p>
+<ul>
+<li><b>架構</b>：（預訓練好的）影像編碼器 ＋ 語言模型，中間加上<b>可訓練的連接模組</b>。</li>
+<li><b>訓練目標</b>：交叉注意的影像到文字生成；在語言輸出上用<b>自迴歸損失</b>。</li>
+</ul>
+<figure><img src="img/w11/s79.jpg" alt="大型多模態模型的架構" loading="lazy"><figcaption><b>講義第 79 頁</b>　影像 → 視覺編碼器 → 連接模組 → 語言模型 → 文字。多數多模態 LLM 都是這個三明治結構。</figcaption></figure>
+<div class="plain"><b class="h">白話說：為什麼只訓練中間那一層</b>視覺編碼器和語言模型都已經各自在大量資料上訓練好了，重新訓練非常昂貴，而且容易把原本的能力弄壞（災難性遺忘）。所以常見做法是<b>把兩端凍結，只訓練中間的連接模組</b>——相當於只請一位翻譯，而不是把兩位專家都重新送去上學。這也讓有限的醫療資料足以做這件事。</div>
+<h3>4.3　湧現性質：多模態情境學習</h3>
+<p>第 82–84 頁：Flamingo 展現出<b class="t" data-k="emergent">湧現性質</b>——多模態的情境學習。它可以用<b>少樣本提示</b>快速適應各種影像／影片理解任務，也能進行<b>多張影像的視覺對話</b>，而<mark>不需要任何額外訓練</mark>。</p>
+<figure><img src="img/w11/s83.jpg" alt="Flamingo 的少樣本能力" loading="lazy"><figcaption><b>講義第 83 頁</b>　以少樣本提示適應多種影像／影片理解任務。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>多模態 LLM 的通用配方是「凍結的視覺編碼器 ＋ 可訓練的連接模組 ＋ 凍結的語言模型」，訓練目標是在語言輸出上的自迴歸損失。Gato 示範了把所有模態序列化成詞元的極端做法；Flamingo 則展現出多模態情境學習這個湧現性質。</div>
+<label class="done"><input type="checkbox" data-done="s4">這一節我讀完了</label>
+</div></section>
+
+<section id="s5"><div class="wrap">
+<h2>5　放回醫療與流行病學的脈絡</h2>
+<h3>5.1　這一週的技術對醫療意味著什麼</h3>
+<ul>
+<li><b>零樣本不等於可用</b>：CLIP 式模型能處理沒見過的類別，但在醫療上，「能輸出一個答案」與「這個答案可信」是兩件事。沒有訓練資料的罕見疾病，模型的校準（calibration）通常很差。</li>
+<li><b>雜訊監督的來源就是偏誤的來源</b>：CLIP 的訓練訊號是網路上的替代文字；醫療版本則常用<b>放射科報告</b>。報告的書寫風格、使用的術語、甚至是否提及陰性發現，都會因醫院與醫師而異。模型學到的可能有一部分是「這家醫院的書寫習慣」。</li>
+<li><b>互動式介面引入操作者變異</b>：SAM 這類提示式分割，結果取決於使用者點在哪裡。若要用分割面積當成研究變項，必須評估<b>操作者間信度</b>（這正是第 2 週 Cohen's κ 的用武之地）。</li>
+<li><b>少樣本提示不是訓練</b>：情境學習的效果高度依賴提示中的範例，換幾個範例結果就可能不同。用在研究上時，<b>提示本身必須被當成方法的一部分完整記錄</b>，否則不可重現。</li>
+</ul>
+<h3>5.2　和前幾週接起來</h3>
+<table class="stack"><thead><tr><th>這一週的概念</th><th>之前出現過的地方</th></tr></thead><tbody>
+<tr><td>對比學習、表徵空間</td><td>第 2 週詞嵌入、第 8 週節點嵌入——都是「讓相關的東西靠近」</td></tr>
+<tr><td>零樣本</td><td>第 9 週 TxGNN 的零樣本藥物再利用（靠疾病匯聚借訊號）</td></tr>
+<tr><td>基礎模型與微調</td><td>第 6 週醫學影像的視覺基礎模型與泛化</td></tr>
+<tr><td>情境學習與提示</td><td>第 3 週的思維鏈、第 4 週的代理人與工具使用</td></tr>
+<tr><td>分布偏移</td><td>第 6 週的泛化、第 10 週 TDC 依年份切分的落差</td></tr>
+</tbody></table>
+<div class="callout"><b class="h">一個貫穿全課的提醒</b>第 6、10、11 週都碰到同一件事：<mark>模型在和訓練資料相似的情境下表現很好，換個情境就掉下來</mark>。差別只在於換的是機構（第 6 週）、年份（第 10 週）還是類別與書寫風格（第 11 週）。流行病學訓練給你的直覺——先問「這個結果可以外推到誰身上」——在評讀這些 AI 研究時，是最有價值的一項技能。</div>
+<label class="done"><input type="checkbox" data-done="s5">這一節我讀完了</label>
+</div></section>
+
+<section id="s6"><div class="wrap">
+<h2>本章重點回顧</h2>
+<div class="recap">
+<ol>
+<li><b>四種典範</b>：任務專用（小規模標註）→ 基礎模型（大規模雜訊預訓練＋微調）→ 通用模型（零樣本／情境少樣本）→ 指令遵循模型（指令微調）。</li>
+<li><b>CLIP 的核心轉換</b>：把影像分類改寫成影像－文字檢索，類別從「輸出層的一格」變成「一段可改寫的文字」，因此能零樣本加新類別。</li>
+<li><b>規模三件事</b>：資料（數十億配對）、批次（預設 32k）、模型大小。批次大小對對比學習特別關鍵，因為負例越多學得越精細。</li>
+<li><b>改良 CLIP 的三個方向</b>：資料規模（LAION-2B、DataComp 改成挑資料）、模型設計（FLIP 遮蔽影像區塊提升效率、K-Lite 加入維基知識）、目標函數（FILIP 詞元層級對齊）。</li>
+<li><b>視覺難以統一的三重異質性</b>：輸入型態、任務粒度（影像／區域／像素）、輸出型態（空間型／語意型）。</li>
+<li><b>通用視覺的三條路線</b>：橋接語言（零樣本遷移到新詞彙）、統一粒度（輸出統一成序列 vs 功能統一共用輸出型別）、可提示介面（減少表達意圖的歧義）。</li>
+<li><b>多模態 LLM 的通用架構</b>：凍結的視覺編碼器 ＋ 可訓練連接模組 ＋ 凍結的語言模型，語言輸出上用自迴歸損失。Flamingo＝Chinchilla 70B ＋ Perceiver Resampler ＋ 門控交叉注意力 ＋ NFNet，並湧現出多模態情境學習。</li>
+<li><b>醫療上的四個警告</b>：零樣本不等於可信、雜訊監督帶入書寫風格偏誤、提示式介面引入操作者變異、少樣本提示必須完整記錄才可重現。</li>
+</ol>
+</div>
+<label class="done"><input type="checkbox" data-done="s6">重點回顧完成</label>
+</div></section>
+
+<section id="s7"><div class="wrap">
+<h2>名詞表</h2>
+<p>本週出現的名詞，依出現順序排列。可輸入中文或英文搜尋。</p>
+<input class="gs" id="gs" type="search" placeholder="搜尋名詞，例如：對比學習、零樣本、粒度" aria-label="搜尋名詞">
+<div class="gl" id="gl"></div>
+</div></section>
+
+<section id="s8"><div class="wrap">
+<h2>自我測驗：29 題選擇題</h2>
+<p>每題選一個答案，選完會立刻顯示對錯與解析。</p>
+<div id="quiz"></div>
+<div class="score"><span id="sc">已作答 0／29　答對 0 題</span><button type="button" id="reset">重新作答</button></div>
+</div></section>
+<footer><div class="wrap">本週依哈佛 AIM 2 第 11 講投影片（Marinka Zitnik）改寫；第 5 節與標示「補充」「流病讀法」的段落為依原始論文或通用知識補充，非講義原文；互動工具中的數值為教學示意。投影片截圖版權屬原作者，僅供個人學習。</div></footer>

@@ -1,0 +1,373 @@
+<header class="hero">
+  <div class="wrap">
+    <small>Harvard BMIF 203 / BMI 702 · AIM 2：醫學人工智慧 II · 2026 春季 · 第 4 週（講者：Marinka Zitnik）</small>
+    <h1>第 4 週　會動手的 AI：代理人、工具使用與 AI 科學家</h1>
+    <p>原講義主題：對話式代理人、多代理人系統、工具使用、基於人類回饋的強化學習（RLHF）、以人類回饋與軟驗證器訓練推理模型入門。前三週的模型都是「被問才答」；這週的模型會自己規劃步驟、查資料、呼叫工具、根據結果修正，進一步變成能協助藥物與體學研究的「AI 科學家」。</p>
+    <nav class="map" style="--n:5" aria-label="本章路線圖">
+      <a class="stop" href="#s1"><i>1</i><b>什麼是代理人</b><span>從 ELIZA 到推理代理人</span></a>
+      <a class="stop" href="#s2"><i>2</i><b>代理人的構造</b><span>大腦、感知、行動、多代理</span></a>
+      <a class="stop" href="#s3"><i>3</i><b>ReAct</b><span>推理與行動交織</span></a>
+      <a class="stop" href="#s4"><i>4</i><b>工具學習</b><span>WebGPT、ToolBench、Toolformer</span></a>
+      <a class="stop" href="#s5"><i>5</i><b>生醫代理人</b><span>TxAgent、MEDEA</span></a>
+    </nav>
+  </div>
+</header>
+
+<section id="s0"><div class="wrap">
+<h2>本章導讀</h2>
+<p class="lead">第 3 週結尾提到 RAG：模型可以先查資料再回答。這一週把這個想法推到極致——<mark>讓語言模型成為一個會思考、會行動、會使用工具、會從結果中修正的「代理人」</mark>。</p>
+<h3>本週課程事項（講義第 2 頁）</h3>
+<p>本週五前交專題計畫書；下次上課前完成第 5 週閱讀測驗與 GitHub 提交檢查。當晚的聚焦實作課主題是「醫學中的生成式 AI」，下週一、週三各有一場實作課。</p>
+<h3>讀完這一章，你應該能夠……</h3>
+<ol>
+<li>用「環境、觀察、行動」定義代理人，並區分文字代理人、LLM 代理人、推理代理人三個層級。</li>
+<li>描述 LLM 代理人的組成：大腦（記憶、規劃、推理）、感知、行動（工具、具身行動）、多代理人系統。</li>
+<li>說明為什麼只推理（CoT）或只行動（RAG、工具）都不夠，以及 ReAct 如何把兩者交織。</li>
+<li>比較三種讓模型學會用工具的方式：模仿學習（WebGPT）、教學式學習（讀工具說明書）、自監督學習（Toolformer），並認識 ToolBench／DFSDT。</li>
+<li>說明 ToolUniverse、TxAgent、MEDEA 這三個生醫代理人如何運作與被評估，並能以流病角度批判其臨床驗證。</li>
+<li>說明 RLHF 的三步驟，以及「可驗證獎勵」與「軟驗證器」如何用來訓練推理模型（講義未展開，本頁補充）。</li>
+</ol>
+<div class="callout"><b class="h">關於講義範圍</b>本週講義標題列出「RLHF」與「以人類回饋與軟驗證器訓練推理模型」，但 95 頁的 PDF 實際內容集中在代理人、工具使用與生醫應用（大綱五項），沒有 RLHF 的投影片。為了讓這週完整，第 6 節依原始論文與通用知識補充 RLHF 與推理模型訓練，並明確標示為補充。</div>
+<label class="done"><input type="checkbox" data-done="s0">這一節我讀完了</label>
+</div></section>
+
+<section id="s1"><div class="wrap">
+<h2>1　什麼是代理人？</h2>
+<h3>1.1　代理人＝與環境互動的「智慧」系統</h3>
+<p>第 6 頁給出最基本的定義：<b class="t" data-k="agentx">代理人</b>是一個與某個「環境」互動的「智慧」系統。它不斷做兩件事：對環境採取<b>行動</b>，再從環境得到<b>觀察</b>，然後決定下一個行動。環境可以是：</p>
+<ul>
+<li><b>實體環境</b>：機器人、自駕車。</li>
+<li><b>數位環境</b>：玩 Atari 遊戲的 Deep Q‑Network、Siri、下圍棋的 AlphaGo。</li>
+<li><b>以人為環境</b>：聊天機器人——它的「環境」就是和它對話的人。</li>
+</ul>
+<p>講義提醒：要定義「代理人」，就要先定義什麼叫「智慧」、什麼叫「環境」，而<mark>這兩個定義會隨時代改變</mark>。第 5 頁的例子包括自駕車、AlphaGo、能幫你操作網頁的 OpenAI Operator、AI 科學家、寫程式助手 GitHub Copilot。</p>
+<div class="supp"><strong>給流病背景讀者的類比</strong>代理人很像一個在門診的住院醫師：看到病人（觀察）→ 想一想（推理）→ 開檢查（行動）→ 看檢查結果（新的觀察）→ 再修正診斷（推理）→ 開藥（行動）。傳統的語言模型比較像「看完病歷摘要就直接寫出診斷」的考生，不能中途追問或開檢查。</div>
+
+<h3>1.2　LLM 代理人的三個層級</h3>
+<p>第 7 頁用三個同心圓區分（引自 UC Berkeley 的 LLM Agents 課程）。當行動與觀察都是「文字」時：</p>
+<table class="stack"><thead><tr><th>層級</th><th>定義</th><th>例子</th></tr></thead><tbody>
+<tr><td>第 1 級：文字代理人</td><td>用文字行動、得到文字觀察</td><td>ELIZA</td></tr>
+<tr><td>第 2 級：LLM 代理人</td><td>用大型語言模型來決定行動</td><td>SayCan、Language Planner</td></tr>
+<tr><td>第 3 級：推理代理人</td><td>用大型語言模型先<b>推理</b>、再決定行動</td><td>ReAct、AutoGPT</td></tr>
+</tbody></table>
+<figure><img src="img/w4/s7.jpg" alt="LLM 代理人的三個層級" loading="lazy"><figcaption><b>講義第 7 頁</b>　推理代理人是 LLM 代理人的子集，LLM 代理人又是文字代理人的子集。左上角「think about…」表示推理本身也可以當作一種行動。</figcaption></figure>
+<label class="done"><input type="checkbox" data-done="s1">這一節我讀完了</label>
+</div></section>
+
+<section id="s2"><div class="wrap">
+<h2>2　LLM 代理人簡史與構造</h2>
+<h3>2.1　從規則到語言模型</h3>
+<p><b>ELIZA（1966）</b>（第 10 頁）是最早的文字代理人，模仿羅傑斯式心理治療師：使用者說「我男朋友叫我來這裡」，它回「你男朋友叫你來這裡？」。它完全靠人工設計的規則，問題是：<mark>只適用於特定領域、需要大量人工設計、無法處理簡單領域以外的情況</mark>。</p>
+<p><b>大型語言模型是通才、會少樣本學習</b>（第 11 頁，GPT‑3 論文〈Language Models are Few‑Shot Learners〉，NeurIPS 2020）：訓練時只做「在海量文字上預測下一個詞」，推理時卻能用少樣本提示完成各種任務（例如在提示中給幾個英翻法範例，它就會翻譯）。第 12 頁指出，LLM 代理人是在 LLM 之上加入<mark>感知環境、做決策、採取行動</mark>這些關鍵能力的人工實體。</p>
+<div class="pair">
+<figure><img src="img/w4/s10.jpg" alt="ELIZA" loading="lazy"><figcaption><b>講義第 10 頁</b>　ELIZA 的對話紀錄。</figcaption></figure>
+<figure><img src="img/w4/s11.jpg" alt="LLM 是通才" loading="lazy"><figcaption><b>講義第 11 頁</b>　訓練：預測下一個詞；推理：少樣本提示。</figcaption></figure>
+</div>
+<h3>2.2　兩條路線的匯流</h3>
+<p>第 9 頁的「簡史圖」很值得記住：從 LLM 出發有兩條路線——</p>
+<ul>
+<li><b>推理</b>：思維鏈（CoT）、零樣本 CoT、<b class="t" data-k="selfcons">自我一致性</b>……（第 3 週）</li>
+<li><b>行動</b>：落地（grounding）、工具使用、遊戲、機器人、RAG……</li>
+</ul>
+<p>兩條路線在 <b>ReAct</b> 交會，之後的「推理代理人」又發展出新的應用（網頁瀏覽、軟體工程、科學發現）與新的方法（記憶、學習、規劃、多代理人）。</p>
+<figure><img src="img/w4/s9.jpg" alt="LLM 代理人簡史" loading="lazy"><figcaption><b>講義第 9 頁</b>　左邊虛線框是「LLM 代理人（但還不是推理代理人）」，右邊是「推理代理人」。</figcaption></figure>
+
+<h3>2.3　代理人的構造：環境、大腦、感知、行動</h3>
+<p>第 14–18 頁用一張逐步展開的圖說明 LLM 代理人。</p>
+<p><b>環境</b>（第 14 頁）：代理人做決策時所處的外部情境，包括人與其他代理人的行為、外部資料庫與知識、虛擬與實體環境。這也讓我們能用 AI 代理人來模擬使用者或其他角色之間的互動。</p>
+<p><b>行動</b>（第 15 頁）：代理人可以呼叫外部的 <b class="t" data-k="api">API</b>，取得模型權重裡沒有的資訊（權重在預訓練後很難修改）。行動空間包括：多模態輸出（文字、語音、影像）、具身行動（機器人、手臂、自駕車）、工具（計算機、特定任務模型、網路搜尋）；甚至可以學習使用工具、製造工具。<b>感知</b>則包括影像、影片、語音、程式碼、使用者行為、科學資料等多模態輸入。</p>
+<p><b>大腦</b>（第 16–17 頁）是代理人的核心：</p>
+<ul>
+<li><b>記憶</b>：一條「記憶流」，依序儲存代理人過去的觀察、想法與行動。需要足夠的空間放短期與長期記憶、能把長期記憶抽象化（摘要），並能檢索與當前相關的過去記憶。</li>
+<li><b>決策過程</b>：
+ <ul><li><b>規劃</b>：把大任務拆成較小、可管理的子目標。</li>
+ <li><b>推理</b>：能對過去的行動自我批評與<b class="t" data-k="reflection">自我反思</b>，從錯誤中學習，改進之後的步驟。</li></ul></li>
+<li>個人化的記憶與推理過程，讓不同的 AI 代理人具有多樣性與獨立性。</li>
+</ul>
+<figure><img src="img/w4/s16.jpg" alt="LLM 代理人的大腦" loading="lazy"><figcaption><b>講義第 16 頁</b>　左：大腦（記憶、決策）；中：代理人與環境；右：多模態感知與更廣的行動空間。</figcaption></figure>
+<p><b>多代理人系統</b>（第 18 頁）：多個代理人可以<b>合作</b>或<b>對抗</b>（例如一個提出假說、一個專門挑錯）；人也可以加入迴圈，關係可以是「指導者－執行者」或「平等夥伴」，人也可以擔任評估者。</p>
+<figure><img src="img/w4/s18.jpg" alt="LLM 代理人總覽" loading="lazy"><figcaption><b>講義第 18 頁</b>　左下加入了多代理人系統與人在迴圈中的協作方式。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>代理人＝在環境中反覆「觀察 → 推理 → 行動」的系統；LLM 代理人以語言模型為大腦，加上記憶、規劃、反思、工具與多代理人協作，突破了模型權重固定、知識有限的限制。</div>
+<label class="done"><input type="checkbox" data-done="s2">這一節我讀完了</label>
+</div></section>
+
+<section id="s3"><div class="wrap">
+<h2>3　ReAct：讓推理與行動交織</h2>
+<h3>3.1　不同問題需要不同能力</h3>
+<p>第 19 頁用四個問題說明：</p>
+<ul>
+<li>「1＋2 是多少？」——直接回答。</li>
+<li>「Janet 的鴨子每天生 16 顆蛋，早餐吃 3 顆、烤馬芬用 4 顆，剩下每顆賣 2 美元，她每天賺多少？」——需要<b>推理</b>。</li>
+<li>「最新一任英國首相是誰？」——需要<b>最新知識</b>。</li>
+<li>「34324329 的質因數分解是什麼？」——需要<b>計算</b>。</li>
+</ul>
+<p>於是發展出各種專門的解法：</p>
+<ul>
+<li><b>用程式碼做計算</b>（第 20 頁，Program of Thoughts）：例如問費氏數列第 50 項，純文字思維鏈會算錯（32,432,268,459 ✗），讓模型寫 Python 程式並執行就對了（12,586,269,025 ✓）。<mark>把「推理」交給模型、把「計算」交給程式。</mark></li>
+<li><b>RAG 取得外部知識</b>（第 21 頁）：需要額外語料庫與檢索器（例如 BM25、DPR）。但如果沒有現成語料庫呢？（例如最新的首相是誰）</li>
+<li><b>工具使用</b>（第 22 頁，TALM、Toolformer）：用特殊詞元呼叫搜尋引擎、計算機、翻譯模型或其他 API。問題是這種格式不自然，需要針對任務或工具微調；而且要怎麼處理多次工具呼叫？</li>
+<li><b>知識和推理都需要時</b>（第 23 頁，IRCoT、Self‑ask）：把檢索穿插在思維鏈之中。</li>
+</ul>
+<div class="pair">
+<figure><img src="img/w4/s20.jpg" alt="Program of Thoughts" loading="lazy"><figcaption><b>講義第 20 頁</b>　左：純思維鏈算錯；右：寫程式算對。</figcaption></figure>
+<figure><img src="img/w4/s22.jpg" alt="工具使用" loading="lazy"><figcaption><b>講義第 22 頁</b>　在文字中插入工具呼叫，例如 [Calculator(400/1400)→0.29]。</figcaption></figure>
+</div>
+<p>第 24 頁指出問題：每種任務都有一套自己的方法（CoT、PoT、RAG、WebGPT、Self‑ask、IRCoT……），<mark>我們能不能有一個簡單、統一的解法？</mark>需要一個抽象化的框架。</p>
+
+<h3>3.2　只推理或只行動，都不夠</h3>
+<p>第 25 頁：</p>
+<table class="stack"><thead><tr><th></th><th>只推理（CoT）</th><th>只行動（RAG、檢索、程式、工具）</th></tr></thead><tbody>
+<tr><td>優點</td><td>彈性、通用，能增加推理時的運算量</td><td>彈性、通用，能補充知識、計算、回饋</td></tr>
+<tr><td>缺點</td><td>缺乏外部知識與工具</td><td>缺乏推理</td></tr>
+</tbody></table>
+<h3>3.3　ReAct 的做法</h3>
+<p><b class="t" data-k="react">ReAct</b>（Reason＋Act，第 26 頁）把兩者結合成一個新典範：<mark>推理用來更新內部信念，行動用來取得外部回饋</mark>，兩者在一條軌跡中交替出現：Thought（想法）→ Action（行動）→ Observation（觀察）→ Thought → ……。它的三個特點：推理與行動相輔相成、簡單直觀、跨領域通用。</p>
+<p>第 27 頁：ReAct 支援一次示範提示、少樣本提示，也可以用來微調。提示的格式很簡單，人類寫任務，模型輸出「Thought: … Action: …」，環境回傳「Observation: …」，如此循環。第 28 頁給了一個零樣本的 ReAct 提示：</p>
+<pre style="white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;font-size:14px;line-height:1.6">You are an agent that answers questions by using two actions:
+- search[query]: Google search the query. You can also use it to calculate math.
+- finish[answer]: return the answer
+Your generation should have the following format:
+Thought: to analyze the observation and inform the action.
+Action: your action
+Question: If I have seven trillion dollars today, can I buy Apple, Nvidia, and Microsoft? If not, how much more money do I need?</pre>
+<div class="widget" id="reactW">
+<h4>互動：逐步播放代理人的軌跡</h4>
+<p class="sub">三條軌跡改寫自講義第 29–32 頁（中文為翻譯摘要；市值數字是講義中 2024 年 3 月的搜尋結果）。按「下一步」逐行播放。</p>
+<div class="btns" id="rcTabs"></div>
+<div id="rcLog" style="min-height:120px"></div>
+<div class="btns"><button type="button" id="rcPrev">上一步</button><button type="button" id="rcNext">下一步</button><button type="button" id="rcAll">全部顯示</button></div>
+<p id="rcNote" class="mini" style="margin:6px 0 0"></p>
+</div>
+<p><b>為什麼這樣有效？</b>第 30 頁的重點是<mark>行動支援推理，推理引導行動</mark>：當講者故意給一個「什麼都找不到」的觀察，模型會想到「那我分開搜尋每一家公司」；當搜尋回傳的是股價而不是市值，模型會推理出「市值＝股價 × 流通股數，我需要再查流通股數」。第 31–32 頁的文字遊戲則對比：只行動的代理人會原地打轉（重複「從水槽拿胡椒罐」但什麼都沒發生）；ReAct 會先想「胡椒罐比較可能在櫥櫃或流理台」，然後有系統地逐一搜尋。</p>
+<h3>3.4　結果</h3>
+<p>第 33 頁（PaLM‑540B）：</p>
+<div class="scroll"><table><thead><tr><th>方法</th><th class="n">HotpotQA（問答）</th><th class="n">FEVER（事實查核）</th><th class="n">ALFWorld（文字遊戲）</th></tr></thead><tbody>
+<tr><td>只推理</td><td class="n">29.4</td><td class="n">56.3</td><td class="n">—</td></tr>
+<tr><td>只行動</td><td class="n">25.7</td><td class="n">58.9</td><td class="n">45</td></tr>
+<tr><td><b>ReAct</b></td><td class="n"><b>35.1</b></td><td class="n"><b>64.6</b></td><td class="n"><b>71</b></td></tr>
+</tbody></table></div>
+<p>在需要知識的問答、事實查核，以及需要在環境中探索的任務上，ReAct 都勝過只推理或只行動。</p>
+<h3>3.5　推理是一種「內部行動」</h3>
+<p>第 34 頁把概念說得更精確：傳統代理人的行動空間 \(A\) 由環境決定，代理人的情境 \(c_t=(o_1,a_1,o_2,a_2,\dots,o_t)\)，行動 \(a_t\sim\pi(a\mid c_t)\in A\)。ReAct 把行動空間擴充為 \(\hat A=A\cup\mathcal{L}\)，\(\mathcal{L}\) 是所有語言序列：</p>
+<ul>
+<li>\(\hat a_t\in\mathcal{L}\) 可以是任何一段文字（一個「想法」）。</li>
+<li>想法不會改變外部環境，只會更新<b>內部情境</b>：\(c_{t+1}=(c_t,\hat a_t)\)。</li>
+</ul>
+<p>白話：<mark>「想一想」也是一種行動，只是它作用在代理人自己的腦中，而不是外部世界。</mark></p>
+<div class="key"><strong>本節一句話</strong>CoT 會想但沒有外部資訊，工具與 RAG 有資訊但不會想；ReAct 讓模型交替寫出「想法－行動－觀察」，用推理決定下一步要查什麼，用查到的結果修正推理，是今天大多數代理人的基本骨架。</div>
+<label class="done"><input type="checkbox" data-done="s3">這一節我讀完了</label>
+</div></section>
+
+<section id="s4"><div class="wrap">
+<h2>4　工具使用與工具學習</h2>
+<p class="lead">人類的大腦容量有限，靠工具與合作完成大事；AI 也一樣。這一節看代理人使用工具的框架，以及三種讓模型「學會」用工具的方法。</p>
+<h3>4.1　工具使用的框架</h3>
+<p>第 36 頁的類比：人類從小腦容量到大腦容量，再到使用工具、集體合作；AI 從小模型到大模型，再到能用工具的<b>自主代理人</b>與<b>多代理人系統</b>。</p>
+<p>第 37–40 頁的工具使用框架有四個元件：</p>
+<ul>
+<li><b>控制器</b>：通常是一個基礎模型，負責產生可行的計畫來完成使用者的要求。</li>
+<li><b>工具集</b>：一組功能不同的工具。</li>
+<li><b>環境</b>：工具實際運作的平台。</li>
+<li><b>感知器</b>：把環境與人類的回饋摘要後傳回給控制器。</li>
+</ul>
+<p>第 41 頁寫成數學：控制器 \(\mathcal{C}\) 依據回饋 \(x_t\)、歷史 \(\mathcal{H}_t\) 與使用者指令 \(q\) 產生計畫 \(a_t\)：</p>
+$$p_{\mathcal{C}}(a_t)=p_{\theta_{\mathcal{C}}}(a_t\mid x_t,\mathcal{H}_t,q)$$
+<p>要解決的問題有四個：<b>規劃</b>（把使用者的問題拆成子任務）、<b>工具使用</b>（為每個子任務挑對工具）、<b>記憶</b>（管理工作歷史）、<b>個人檔案</b>（管理使用者偏好）。</p>
+<figure><img src="img/w4/s37.jpg" alt="工具使用框架" loading="lazy"><figcaption><b>講義第 37 頁</b>　控制器（基礎模型）、工具集、環境、感知器，以及在中間的人類。</figcaption></figure>
+<h3>4.2　有回饋的規劃：ReAct 與 DFSDT</h3>
+<p>第 42 頁再次以 ReAct 為例，說明「根據回饋邊做邊規劃」。第 43 頁介紹 <b class="t" data-k="dfsdt">DFSDT</b>（以深度優先搜尋為基礎的決策樹）：ReAct 只沿著一條路走，一步錯就全錯；DFSDT 則像走迷宮，一條路走不通（錯誤或失敗）就<mark>退回上一個分岔點換條路</mark>，直到成功或放棄。它是把 Tree of Thoughts（思維樹）的想法用到工具使用上。</p>
+<figure><img src="img/w4/s43.jpg" alt="DFSDT" loading="lazy"><figcaption><b>講義第 43 頁</b>　左：CoT／ReAct 只有一條鏈；DFSDT 是一棵可回溯的樹。右：一個實際例子（查某位歌手的資訊並推薦電影）。</figcaption></figure>
+
+<h3>4.3　學會用工具的方法一：模仿學習（WebGPT）</h3>
+<p>第 44 頁：<b class="t" data-k="imitation">模仿學習</b>是最簡單直接的方法——記錄人類使用工具的行為，讓大型模型模仿。</p>
+<p><b>WebGPT</b>（OpenAI，Nakano et al., 2021，第 45–47 頁）：</p>
+<ul>
+<li>複製人類使用搜尋引擎的行為（在一個文字版瀏覽器中搜尋、點連結、引用段落）。</li>
+<li>先做監督式微調，再加上強化學習（人類回饋）。</li>
+<li>講義強調：<mark>只需要 6,000 筆標註資料</mark>。</li>
+<li>每一步，搜尋模型執行行動收集支持的事實，再交給綜合模型產生答案。</li>
+<li>在長篇問答上表現優異，甚至超過人類專家。原論文摘要指出，最佳模型的答案在 56% 的情況下比人類示範者的答案更受偏好，在 69% 的情況下比 Reddit 上票數最高的答案更受偏好。</li>
+</ul>
+<figure><img src="img/w4/s46.jpg" alt="WebGPT 架構" loading="lazy"><figcaption><b>講義第 46 頁</b>　目前狀態（問題、查詢、視窗、已收集的事實）→ 行動（搜尋、引用）→ 收集事實 → 綜合產生答案。</figcaption></figure>
+<h3>4.4　方法二：教學式學習（讀說明書）</h3>
+<p>第 48–49 頁：讓模型閱讀工具的說明書（API 文件），就能理解工具的功能與呼叫方式。講義指出，這幾乎只有 OpenAI 系列的大模型（ChatGPT、GPT‑4，當時）有足夠的零樣本能力讀懂說明書。做法有兩種：只描述工具的功能（零樣本），或在提示中附上使用範例（少樣本）。例如給模型一個 forecast_weather(city, N) 的說明，它就能寫出程式碼回答「明天上海的平均氣溫是多少？」。</p>
+<p class="note">補充：今天的商用模型普遍支援「函式呼叫」（function calling）：開發者用結構化格式描述工具的名稱、說明與參數，模型就會在需要時輸出一段結構化的工具呼叫。本週第 5 節 TxAgent 投影片中的 {name, description, input} 就是這種工具描述格式。</p>
+
+<h3>4.5　ToolBench、ToolEval 與 ToolLLaMA</h3>
+<p><b class="t" data-k="toolbench">ToolBench</b>（第 50–54 頁）是一個大規模的工具使用訓練與評估資料集：</p>
+<ul>
+<li><b>API 收集</b>：從 RapidAPI 平台超過 50,000 個 API 中，篩出超過 16,000 個高品質的真實 API，涵蓋 49 個類別。</li>
+<li><b>指令生成</b>：抽樣一組 API，請 ChatGPT 自動寫出需要呼叫其中一個或多個 API 的指令（單工具與多工具）。</li>
+<li><b>答案標註</b>：用 gpt‑3.5‑turbo‑16k 的函式呼叫功能產生解題軌跡。講義指出 ReAct 在標註時的兩個問題：<b>錯誤傳遞</b>（一步標錯，整條動作序列都不能用）與<b>探索有限</b>（只能依機率取樣一條路徑）。因此改用 DFSDT。</li>
+</ul>
+<p><b>ToolEval</b>（第 55 頁）是以 ChatGPT 為評審的自動評估框架，有兩個指標：<b>成功率</b>（在有限次數的 API 呼叫內完成指令的比例）與<b>偏好</b>（兩個答案比較，哪一個比較好）。它與人類專家的判斷約 80% 一致。</p>
+<p><b>ToolLLaMA</b>（第 56 頁）：以 ToolBench 微調開源的 LLaMA 模型。結果顯示它對沒看過的指令與 API（分布外）有很好的泛化能力，明顯勝過 ChatGPT＋ReAct；而且 <mark>DFSDT 遠勝 ReAct</mark>（講義表格中平均通過率：ReAct 29.34、ReAct@N 39.94、DFSDT 48.75）。</p>
+<figure><img src="img/w4/s56.jpg" alt="ToolLLaMA 結果" loading="lazy"><figcaption><b>講義第 56 頁</b>　上表：各模型在不同難度子集的通過率與勝率；下表：ReAct vs. DFSDT。</figcaption></figure>
+<div class="callout"><b class="h">用「LLM 當評審」要小心什麼？</b>ToolEval 用 ChatGPT 判斷答案好壞，和人類約 80% 一致——這也代表約 20% 不一致。第 2 週的人機評估迴圈在這裡同樣適用：需要人工抽查、報告一致性（如 κ），並留意評審模型可能偏好較長或風格與自己相似的回答。</div>
+
+<h3>4.6　方法三：自監督的工具學習（Toolformer）</h3>
+<p><b class="t" data-k="toolformer">Toolformer</b>（第 57 頁，Meta）不需要人類示範，讓模型「自己教自己」用工具：</p>
+<ol>
+<li><b>取樣 API 呼叫</b>：在一般文字中，讓模型提議可以插入工具呼叫的位置。例如「Pittsburgh is also known as <i>[QA(What other name is Pittsburgh known by?)]</i> the Steel City」。</li>
+<li><b>執行 API 呼叫</b>：實際執行，得到結果（Steel City）。</li>
+<li><b>過濾</b>：比較「有工具結果」與「沒有工具結果」時，模型預測<b>後面那些詞</b>的損失。如果插入工具結果能讓語言模型的損失下降，就保留這筆資料當作訓練資料。</li>
+<li>用保留下來的資料微調模型，它就學會在適當的時機呼叫工具。</li>
+</ol>
+<div class="widget" id="tfW">
+<h4>互動：Toolformer 的過濾規則</h4>
+<p class="sub">L⁺＝插入「呼叫＋結果」後，預測後續詞元的損失；L⁻＝不插入呼叫（或只插入呼叫但不給結果）兩者中較小的損失。若 L⁻ − L⁺ ≥ τ（門檻），就保留。下列損失數值為<b>示意</b>。</p>
+<label class="mini">門檻 τ＝<b id="tfTv">1.0</b><input type="range" id="tfT" min="0" max="3" step="0.1" value="1"></label>
+<div id="tfRows"></div>
+</div>
+<div class="key"><strong>本節一句話</strong>工具使用＝控制器規劃、挑工具、讀回饋；讓模型學會用工具有三條路：模仿人類（WebGPT）、讀說明書（零樣本／少樣本）、自監督篩選有用的呼叫（Toolformer）；DFSDT 讓代理人能回溯，明顯勝過單線的 ReAct。</div>
+<label class="done"><input type="checkbox" data-done="s4">這一節我讀完了</label>
+</div></section>
+
+<section id="s5"><div class="wrap">
+<h2>5　生物醫學中的代理人：AI 科學家</h2>
+<p class="lead">這一節是 Zitnik 實驗室的核心研究：把代理人與上百個生醫工具接起來，做治療推理與體學分析，並用真實世界資料驗證。</p>
+<h3>5.1　AI 科學家的願景</h3>
+<p>第 59 頁定義「AI 科學家」：<mark>能進行懷疑式推理、整合生醫工具與實驗平台，最終能自行創新的 AI</mark>。第 61 頁的時間軸提醒我們，計算工具在生醫研究的歷史很長：1990 年 BLAST（序列比對搜尋）、1998 年 PageRank、2002 年用機器學習預測淋巴瘤預後、2012 年千人基因體計畫的遺傳變異圖譜與 AlexNet、2015 年 DeepBind……AI 代理人是這條路的下一步。</p>
+<p>第 60 頁（Gao et al., <i>Cell</i> 2024，〈Empowering Biomedical Discovery with AI Agents〉）提出 AI 代理人可以：整合人類的創意與 AI 的能力；協調假說提出、資料分析、實驗設計等任務；運用推理、互動與記憶進行反思式學習；結合 LLM、基礎模型、機器學習模型與實驗平台；在模組化流程中與人類及其他代理人協作。願景是讓 AI 系統成為科學發現中的<b>協作夥伴</b>。</p>
+<p>第 62 頁列出五種代理人配置：</p>
+<div class="grid2">
+<div class="callout"><b class="h">感知與工具使用</b>整合多模態資料，使用專門工具擴展研究能力。</div>
+<div class="callout"><b class="h">腦力激盪代理人</b>提出多樣化的研究點子。</div>
+<div class="callout"><b class="h">專家諮詢代理人</b>運用領域專業精煉點子、驗證發現。</div>
+<div class="callout"><b class="h">辯論與圓桌代理人</b>批判性地評估假說（多代理人互相挑戰）。</div>
+</div>
+<div class="callout"><b class="h">自駕實驗室代理人</b>最佳化從頭到尾的研究流程，直接操作實驗設備。</div>
+<figure><img src="img/w4/s62.jpg" alt="AI 代理人的五種配置" loading="lazy"><figcaption><b>講義第 62 頁</b>　五種配置的示意圖。</figcaption></figure>
+
+<h3>5.2　ToolUniverse：讓任何 LLM 變成 AI 科學家</h3>
+<p>第 63–67 頁介紹 aiscientist.tools 與 <b class="t" data-k="tooluniverse">ToolUniverse</b>（〈Democratizing AI scientists using ToolUniverse〉, arXiv 2025）：</p>
+<ol>
+<li>選一個大型語言模型（開源或閉源皆可）。</li>
+<li>ToolUniverse 把這個 LLM 連接到資料、模型與工具。</li>
+<li>AI 科學家就準備好了。</li>
+</ol>
+<p>工具庫包含 750 個以上經過審核的科學工具（第 63 頁截圖寫 600+，第 65 頁標題寫 750+，數量隨版本增加），類別包括：機器學習模型（基礎模型、語言模型、推理模型）、其他代理人、科學套件（計算程序、計算生物學資料庫、資料分析工具）、自動化（實驗室自動化、儀器控制）、工作流程、視覺化、回饋與安全（隱私、安全防護、法遵）、本地與遠端資料集、實驗流程、搜尋與嵌入等。講義指出自 2025 年 10 月以來已執行超過 11 萬次分析。第 66–67 頁展示它可以接到各種 LLM 介面（例如 Claude、Gemini、Qwen、ChatGPT 等的應用程式或命令列工具）當作一個擴充工具。</p>
+<figure><img src="img/w4/s65.jpg" alt="ToolUniverse 工具類別" loading="lazy"><figcaption><b>講義第 65 頁</b>　ToolUniverse 的工具分類。</figcaption></figure>
+
+<h3>5.3　TxAgent：精準治療的 AI 科學家</h3>
+<p><b class="t" data-k="txagent">TxAgent</b>（〈TxAgent: An AI agent for therapeutic reasoning across a universe of tools〉, arXiv 2025，第 68–80 頁）的任務是：給一個<b>精準治療目標</b>（例如「這位有多重共病、正在服用多種藥物的病人，該用什麼藥、要注意什麼？」），透過多步推理與工具呼叫完成它。</p>
+<ul>
+<li><b>流程</b>：推理 → 用 ToolRAG（工具檢索）找出相關工具 → 呼叫 ToolUniverse 中的工具（投影片圖示為 211 個工具，標題寫 200+）→ 根據回饋繼續推理 → 用 Finish 工具給出答案。</li>
+<li><b>知識來源</b>：涵蓋 1900 年代以來開發的藥物的驗證臨床資訊，資料庫包括 openFDA、Open Targets、Monarch Initiative、Reactome、Europe PMC、ClinVar、ClinGen、UniProt、Orphanet 等。</li>
+<li><b>工具格式</b>（第 70 頁）：每個工具都有名稱、描述與輸入，例如「get_contraindications_by_drug_name：依藥名取得禁忌症資訊；輸入：藥名」、「get_associated_diseases_by_HPO_ID：依表型的 HPO 編號取得相關疾病」。</li>
+</ul>
+<figure><img src="img/w4/s70.jpg" alt="TxAgent 工具" loading="lazy"><figcaption><b>講義第 70 頁</b>　TxAgent 可查詢的資料庫與三個工具描述範例。</figcaption></figure>
+<p><b>基準測試：FDA 處方仿單卡</b>（第 71–73 頁）。研究者把 FDA 藥品仿單（適應症、劑量、禁忌、警語、交互作用、特殊族群、藥理……）轉成題目，評估開放式的治療推理（TreatmentPC）與藥物推理（DrugPC）。結果顯示使用工具的 TxAgent 正確率高於多個比較模型（包括不使用工具的大型模型）。第 74 頁的分析指出：<mark>使用 ToolUniverse 比「把 LLM 自己當工具」好；有推理想法比沒有好；允許更多步驟表現更好</mark>。</p>
+<p><b>人類專家競技場評估</b>（第 76 頁）：與罕見疾病病友組織 Rare As One 網絡中、分布於美國各地的專家合作，比較 TxAgent 與參考模型在八個面向的平均評分（1–5 分）。TxAgent 在認知可追溯性（4.67 vs. 1.53）、理由的幫助程度（4.58 vs. 1.64）、與臨床共識一致（4.18 vs. 2.64）、臨床相關性、內容正確性、完整性、任務成功等面向都較高。</p>
+<p class="note">「可能造成傷害」一項的評分也是 TxAgent 較高（3.76 vs. 2.86）；投影片沒有說明分數越高代表「越安全」還是「越危險」，引用前請查原論文的量表定義。</p>
+
+<h3>5.4　用 540 萬人的病歷驗證 TxAgent 的預測</h3>
+<p>第 77–80 頁是對流病背景特別有意思的部分。研究者用以色列 Clalit Health Services 約 540 萬名病人的病歷做臨床實驗，流程是：</p>
+<ol>
+<li><b>表型對應</b>：把疾病（ICD 碼）與用藥（ATC 碼）對應起來。</li>
+<li><b>問 TxAgent</b>：例如「一位有高血壓、同時有痛風、正在使用乙型阻斷劑的病人，可能有哪些<b>仿單上沒有寫</b>的不良事件風險？」</li>
+<li><b>建立世代</b>：依病人特徵組成不同的世代（一般人口、只有疾病、疾病＋藥物、疾病＋共病、疾病＋共病＋藥物）。</li>
+<li><b>估計風險</b>：比較各世代的不良事件盛行率，並計算勝算比。</li>
+</ol>
+<div class="widget" id="txW">
+<h4>互動：TxAgent 預測的不良事件，在真實世代中的盛行率</h4>
+<p class="sub">數值取自講義第 79 頁（Clalit 世代）。情境：高血壓＋痛風病人使用乙型阻斷劑。</p>
+<div class="btns" id="txBtns"><button type="button" class="on" data-e="0">急性腎衰竭</button><button type="button" data-e="1">高血鉀</button></div>
+<div id="txBars"></div>
+</div>
+<p>第 80 頁的森林圖列出 TxAgent 提出的多個假說，以及作為<b>陽性對照</b>的已知交互作用（勝算比與 95% 信賴區間）：</p>
+<div class="scroll"><table><thead><tr><th>假說（病人族群：用藥 → 不良事件）</th><th class="n">OR（95% CI）</th></tr></thead><tbody>
+<tr><td>高血壓＋痛風：利尿劑 → 鱗狀細胞癌</td><td class="n">3.07（2.24–4.21）</td></tr>
+<tr><td>高血壓＋痛風：乙型阻斷劑 → 高血鉀</td><td class="n">2.90（2.68–3.14）</td></tr>
+<tr><td>高血壓＋痛風：乙型阻斷劑 → 急性腎衰竭</td><td class="n">2.88（2.71–3.05）</td></tr>
+<tr><td>高血脂＋甲狀腺低下：statin → 肝衰竭</td><td class="n">1.93（1.42–2.64）</td></tr>
+<tr><td>糖尿病＋缺血性心臟病：DPP‑4 抑制劑 → 肝細胞癌</td><td class="n">1.22（1.03–1.44）</td></tr>
+<tr><td>氣喘＋缺血性心臟病：長效乙型促效劑 → 中風</td><td class="n">1.20（1.12–1.29）</td></tr>
+<tr><td>糖尿病＋慢性腎臟病：metformin → 呼吸衰竭</td><td class="n">1.00（0.95–1.06）</td></tr>
+<tr><td><i>陽性對照</i>　高血壓＋慢性腎臟病：ACE 抑制劑 → 高血鉀</td><td class="n">2.26（2.14–2.38）</td></tr>
+<tr><td><i>陽性對照</i>　高血脂＋甲狀腺低下：statin → 橫紋肌溶解</td><td class="n">1.61（1.29–2.02）</td></tr>
+<tr><td><i>陽性對照</i>　氣喘＋缺血性心臟病：乙型促效劑 → 心絞痛</td><td class="n">1.36（1.25–1.48）</td></tr>
+<tr><td><i>陽性對照</i>　糖尿病＋慢性腎臟病：metformin → 酸中毒</td><td class="n">1.15（1.08–1.22）</td></tr>
+</tbody></table></div>
+<figure><img src="img/w4/s80.jpg" alt="TxAgent 假說的森林圖" loading="lazy"><figcaption><b>講義第 80 頁</b>　黑色為 TxAgent 提出的假說，藍色為已知的陽性對照；虛線為 OR＝1。</figcaption></figure>
+<div class="callout"><b class="h">用流病的眼光讀這張圖</b><ul style="margin:6px 0 0">
+<li><b>陽性對照的意義</b>：已知的交互作用（如 ACE 抑制劑在慢性腎病人造成高血鉀）在這個資料庫中確實能被偵測到，代表資料與分析流程有一定的敏感度——這和藥物流行病學中的「陽性對照結果」設計相同。</li>
+<li><b>並非每個假說都成立</b>：metformin → 呼吸衰竭的 OR＝1.00（0.95–1.06），代表在這個資料中沒有觀察到關聯。代理人提出的是「假說」，需要被資料檢驗。</li>
+<li><b>關聯不等於因果</b>：第 79 頁的盛行率比較沒有調整干擾因子；用藥的病人本來就可能病情較重（適應症干擾，confounding by indication）。投影片沒有顯示調整了哪些變項、比較組怎麼定義、暴露與結果的時間順序如何處理，引用前務必查原論文的方法。</li>
+<li><b>多重比較</b>：代理人能一次產生大量假說，若每個都檢定，偽陽性也會增加，需要事先登錄假說或校正。</li>
+</ul></div>
+
+<h3>5.5　MEDEA：體學治療發現的代理人</h3>
+<p><b class="t" data-k="medea">MEDEA</b>（〈MEDEA: An omics AI agent for therapeutic discovery〉, bioRxiv 2025，第 81–93 頁）接收一個以體學為基礎的研究目標，執行多步驟的治療分析，並<mark>在每一步做驗證</mark>。它由三個模組組成：研究規劃模組、分析模組（執行程式）、文獻推理模組，最後經多輪討論產出報告。三個設計重點：</p>
+<ul>
+<li><b>可驗證的規劃</b>：對研究計畫做情境與完整性檢查。</li>
+<li><b>證據共識</b>：在整合知識前，評估檢索到的研究是否相關、品質如何。</li>
+<li><b>校準的棄權</b>：證據不足時知道要「不回答」，而不是產生幻覺。</li>
+</ul>
+<p><b>工具箱</b>（第 84 頁）：藥物標靶與疾病基因關聯（Open Targets、DepMap、ChEMBL）、蛋白質體與組織表現（UniProt、Human Protein Atlas、HumanBase）、路徑與本體富集分析（WikiPathways、Reactome、Gene Ontology、Enrichr）、情境化轉錄體的基礎模型（TranscriptFormer、PINNACLE、COMPASS）、文獻證據（OpenAlex、OpenScholar、Semantic Scholar）。</p>
+<figure><img src="img/w4/s84.jpg" alt="MEDEA 的工具箱" loading="lazy"><figcaption><b>講義第 84 頁</b>　MEDEA 可以呼叫的五類工具。</figcaption></figure>
+<p><b>三類任務</b>（第 85–93 頁），共約 2,400 次分析（另一張投影片顯示總計 5,679 次），涵蓋免疫與惡性疾病（類風濕性關節炎、修格蘭氏症候群、濾泡性淋巴瘤、第 1 型糖尿病、肝母細胞瘤等）與多種細胞類型：</p>
+<ol>
+<li><b>跨生物情境的標靶提名</b>：例如「在 CBL、MTHFS、POU3F4、TUBB、CYSRT1 中，哪一個基因在肝星狀細胞中最具專一性、最可能是肝母細胞瘤的治療標靶？」MEDEA 載入細胞類型專屬的蛋白質嵌入（PINNACLE）、檢索已驗證的標靶、整合文獻，結論是 TUBB。</li>
+<li><b>合成致死性分析</b>：「在 A427 肺癌細胞株中同時失活兩個基因，是否有合成遺傳交互作用？」MEDEA 用 DepMap 的共依賴性相關、Enrichr 路徑富集與文獻判斷。範例回答指出相關很弱（r＝0.139，雖然統計上顯著），較可能是「加成效應或合成病態」而非強烈的合成致死。</li>
+<li><b>個人化的免疫治療反應預測</b>：輸入一位膀胱尿路上皮癌病人的腫瘤 mRNA 資料與臨床資訊（腫瘤突變負荷 19.0），預測對 atezolizumab 的反應。MEDEA 呼叫 COMPASS 模型，發現雖然 TMB 高（有利），但耗竭 T 細胞多、B 細胞浸潤低（不利），結論是反應可能性「低到中等」。</li>
+</ol>
+<p class="note">細心的讀者會發現：講義第 89–90 頁的使用者提問是 KDM1A 與 NF2 兩個基因，但範例回答中出現的是 KIF11 與 SF3B1。這可能是投影片拼接不同範例造成的，閱讀時以流程概念為主即可。</p>
+<figure><img src="img/w4/s85.jpg" alt="MEDEA 三類任務" loading="lazy"><figcaption><b>講義第 85 頁</b>　蛋白質層級（標靶提名）、細胞層級（合成致死）、病人層級（免疫治療反應）。</figcaption></figure>
+<div class="key"><strong>本節一句話</strong>AI 科學家＝LLM＋數百個經審核的生醫工具＋多步推理與驗證；TxAgent 做治療推理並用 540 萬人的病歷檢驗它提出的不良事件假說，MEDEA 則在每一步檢查證據並在證據不足時棄權。它們產出的是需要被驗證的假說，而不是結論。</div>
+<label class="done"><input type="checkbox" data-done="s5">這一節我讀完了</label>
+</div></section>
+
+<section id="s6"><div class="wrap">
+<h2>6　補充：RLHF 與推理模型的訓練</h2>
+<div class="callout"><b class="h">本節為補充內容</b>講義標題列出 RLHF 與「以人類回饋與軟驗證器訓練推理模型」，但 PDF 沒有對應投影片（可能在課堂口頭講述）。以下依 InstructGPT（Ouyang et al., 2022）、DPO（Rafailov et al., 2023）、DeepSeek‑R1（2025）等公開文獻整理；第 2 週 4.5 節已有初步介紹。</div>
+<h3>6.1　為什麼需要 RLHF？</h3>
+<p>預訓練只教模型「預測下一個詞」，它學會的是網路文字的樣子，而不是「有幫助、誠實、無害」的回答。<b class="t" data-k="rlhf">RLHF</b> 用人類的偏好把模型「對齊」到我們想要的行為。這和代理人的關係是：代理人每一步都要做決策，<mark>強化學習正是學習「如何在環境中做一連串決策以獲得最大回報」的方法</mark>。</p>
+<h3>6.2　RLHF 的三個步驟</h3>
+<ol>
+<li><b>監督式微調</b>：請標註者為提示寫示範回答，讓模型模仿。</li>
+<li><b>訓練<b class="t" data-k="rewardmodel">獎勵模型</b></b>：對同一個提示產生多個回答，請標註者排序。訓練獎勵模型 \(r_\phi(x,y)\)，讓人類偏好的回答 \(y_w\) 得分高於較差的 \(y_l\)：$$\mathcal{L}_{\text{RM}}=-\log\sigma\big(r_\phi(x,y_w)-r_\phi(x,y_l)\big)$$ 這是 Bradley–Terry 配對比較模型，和成對比較的邏輯斯迴歸是同一個形式。</li>
+<li><b>強化學習</b>：用 PPO 演算法調整語言模型 \(\pi_\theta\)，最大化獎勵，同時用 KL 散度懲罰避免偏離原本的模型 \(\pi_{\text{ref}}\) 太遠：$$\max_{\pi_\theta}\ \mathbb{E}_{y\sim\pi_\theta}\big[r_\phi(x,y)\big]-\beta\,\mathbb{KL}\big(\pi_\theta\,\|\,\pi_{\text{ref}}\big)$$ KL 懲罰很重要：沒有它，模型會「鑽獎勵模型的漏洞」，產生獎勵很高但實際上很怪的回答（獎勵駭客）。</li>
+</ol>
+<p class="mini">簡化版本 DPO（直接偏好最佳化）跳過獨立的獎勵模型與 PPO，直接用偏好資料最佳化語言模型，實作簡單很多，現在也很常用。</p>
+<h3>6.3　推理模型：可驗證獎勵與軟驗證器</h3>
+<p>近年的「推理模型」（會先產生很長的思考過程再回答）大量使用強化學習訓練，關鍵在於<b>獎勵從哪裡來</b>：</p>
+<ul>
+<li><b class="t" data-k="rlvr">可驗證獎勵</b>：在數學、程式等有明確對錯的任務，直接用規則檢查答案（答案相符、程式通過測試）給獎勵，不需要人工標註。DeepSeek‑R1 就是以這類規則式獎勵訓練出長思維鏈推理的代表例子。</li>
+<li><b class="t" data-k="softverifier">軟驗證器</b>：醫學問題常沒有單一標準答案（例如「這位病人下一步該怎麼處理？」），無法用規則判對錯。做法是用一個模型（常是 LLM 依照評分準則打分，或專門訓練的驗證模型）給出<b>連續的、部分的</b>分數，例如「是否提到必須排除的危險診斷」「是否考慮腎功能調整劑量」各給幾分。這就是把第 2 週的「評分準則」變成強化學習的獎勵。</li>
+</ul>
+<div class="callout"><b class="h">風險與對策</b>軟驗證器本身也會出錯或有偏誤；模型可能學會討好驗證器而不是變得更正確（獎勵駭客）。因此需要人類專家定期稽核驗證器、在獨立測試集上評估，並檢查次族群表現——又回到人機評估迴圈。</div>
+<label class="done"><input type="checkbox" data-done="s6">這一節我讀完了</label>
+</div></section>
+
+<section id="s7"><div class="wrap">
+<h2>重點回顧：翻開卡片考考自己</h2>
+<div class="recap">
+<button class="flip" type="button"><div class="in"><div class="f"><b>代理人的定義？</b><span>點我翻面</span></div><div class="b">與環境互動的智慧系統：對環境行動、得到觀察、再決定下一步。環境可以是實體、數位，或人。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>三個層級？</b><span>點我翻面</span></div><div class="b">文字代理人（ELIZA）⊃ LLM 代理人（SayCan）⊃ 推理代理人（ReAct、AutoGPT）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>代理人的「大腦」有什麼？</b><span>點我翻面</span></div><div class="b">記憶（短期、長期、摘要、檢索）與決策（規劃：拆子目標；推理：自我批評與反思）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>為什麼需要 ReAct？</b><span>點我翻面</span></div><div class="b">CoT 會想但沒有外部資訊；RAG／工具有資訊但不會想。ReAct 讓想法、行動、觀察交替，互相支援。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>ReAct 的數學觀點？</b><span>點我翻面</span></div><div class="b">行動空間擴充為 A ∪ L；「想法」是一種只更新內部情境、不改變環境的行動。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>DFSDT 比 ReAct 好在哪？</b><span>點我翻面</span></div><div class="b">ReAct 只走一條路，一步錯全錯；DFSDT 像深度優先搜尋，可以回溯換路。ToolBench 平均通過率 48.75 vs. 29.34。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>學會用工具的三種方法？</b><span>點我翻面</span></div><div class="b">模仿學習（WebGPT，6,000 筆示範）、教學式學習（讀工具說明書）、自監督（Toolformer：工具結果能降低損失才保留）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>TxAgent 怎麼驗證？</b><span>點我翻面</span></div><div class="b">FDA 處方仿單基準、人類專家競技場評估、以及在 540 萬人病歷中檢驗它提出的不良事件假說（含陽性對照）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>MEDEA 的三個設計重點？</b><span>點我翻面</span></div><div class="b">可驗證的規劃、證據共識、校準的棄權（證據不足就不回答）。</div></div></button>
+<button class="flip" type="button"><div class="in"><div class="f"><b>可驗證獎勵 vs. 軟驗證器？</b><span>點我翻面</span></div><div class="b">前者用規則判對錯（數學、程式）；後者在沒有單一答案時用模型或評分準則給連續分數，常用於醫學推理。</div></div></button>
+</div>
+<label class="done"><input type="checkbox" data-done="s7">重點回顧完成</label>
+</div></section>
+
+<section id="s8"><div class="wrap">
+<h2>名詞表</h2>
+<p>本週出現的名詞，依出現順序排列。可輸入中文或英文搜尋。</p>
+<input class="gs" id="gs" type="search" placeholder="搜尋名詞，例如：ReAct、工具、獎勵" aria-label="搜尋名詞">
+<div class="gl" id="gl"></div>
+</div></section>
+
+<section id="s9"><div class="wrap">
+<h2>自我測驗：15 題選擇題</h2>
+<p>每題選一個答案，選完會立刻顯示對錯與解析。</p>
+<div id="quiz"></div>
+<div class="score"><span id="sc">已作答 0／15　答對 0 題</span><button type="button" id="reset">重新作答</button></div>
+</div></section>
+<footer><div class="wrap">本週依哈佛 AIM 2 第 4 講投影片（Marinka Zitnik）改寫；第 6 節與標示「補充」的段落為依原始論文或通用知識補充的內容；互動工具中標示「示意」的數值為教學假設。投影片截圖版權屬原作者，僅供個人學習。</div></footer>

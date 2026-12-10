@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AIM2 醫療 AI 自學教科書</title>
+<meta name="claude:search" content="把哈佛 AIM 2「醫學人工智慧 II」13 週講義改寫成的繁體中文互動教科書網站。左側目錄可切換各週並跳到每一節；每週有講義截圖、名詞中英對照與白話解釋、互動小工具、翻轉卡重點回顧與選擇題自我測驗。目前收錄第 1–3 週：臨床 NLP、嵌入與 BERT、文字生成與擴散模型。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<div class="topbar"><button type="button" id="openSide" aria-controls="side">☰ 目錄</button><span id="curTitle">AIM 2 自學教科書</span></div>
+<div class="scrim" id="scrim"></div>
+<div class="app">
+<aside class="side" id="side" aria-label="課程目錄">
+  <div class="brand">AIM 2 醫學人工智慧 II<small>哈佛 BMIF 203 / BMI 702 · 2026 春季<br>13 週講義的繁體中文互動教科書</small></div>
+  <ol id="weeks"></ol>
+</aside>
+<div id="view"><div class="loading">載入中……</div></div>
+</div>
+<div class="lb" id="lb" role="dialog" aria-label="放大圖片"><img alt="" id="lbi"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/contrib/auto-render.min.js"></script>
+<script src="glossary.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

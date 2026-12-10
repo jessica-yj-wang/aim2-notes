@@ -1,0 +1,298 @@
+<header class="hero">
+  <div class="wrap">
+    <small>Harvard BMIF 203 / BMI 702 · AIM 2：醫學人工智慧 II · 2026 春季 · 第 10 週（講者：Marinka Zitnik）</small>
+    <h1>第 10 週　小分子設計、結合預測與擾動圖譜</h1>
+    <p>原講義主題：小分子的最佳化與生成、藥物與治療標靶的結合、高通量基因與化學擾動。第 8、9 週把「已知的知識」整理成網路來推理；這一週換一個方向——<mark>當我們想要的東西還不存在時，怎麼把它生出來</mark>：生成一個新分子、設計一個蛋白質口袋，或從幾十萬筆擾動實驗中學出「基因在做哪些事」。</p>
+    <nav class="map" style="--n:5" aria-label="本章路線圖">
+      <a class="stop" href="#s1"><i>1</i><b>藥物開發與高通量篩選</b><span>問題規模</span></a>
+      <a class="stop" href="#s2"><i>2</i><b>分子表徵</b><span>指紋與神經指紋</span></a>
+      <a class="stop" href="#s3"><i>3</i><b>分子生成</b><span>接合樹 VAE</span></a>
+      <a class="stop" href="#s4"><i>4</i><b>結合與口袋設計</b><span>分布外泛化</span></a>
+      <a class="stop" href="#s5"><i>5</i><b>擾動圖譜</b><span>Webster 稀疏字典</span></a>
+    </nav>
+  </div>
+</header>
+
+<section id="s0"><div class="wrap">
+<h2>本章導讀</h2>
+<p class="lead">這一週最值得你帶走的，其實不是哪一個模型，而是三個反覆出現的設計抉擇：<mark>要用什麼方式描述一個分子</mark>（表徵）、<mark>要一個原子一個原子生成還是一整塊片段生成</mark>（生成的粒度）、<mark>模型在「沒看過的年份／沒看過的標靶」上還撐得住嗎</mark>（分布外泛化）。最後一個問題，其實就是流行病學的外部效度。</p>
+<h3>本週課程事項（講義第 2 頁）</h3>
+<p>4 月 15 日前完成第 11 週閱讀測驗與 GitHub 提交檢查，並確認期末報告時段。期末報告日為 2026 年 4 月 29 日下午 3–6 點，地點在 Countway 圖書館 403 室。</p>
+<div class="supp"><strong>先備小抄：四個本週一直出現的詞</strong>
+<p><b class="t" data-k="smiles">SMILES</b>：用一串字元把分子結構寫成文字，例如阿斯匹靈是 <code>CC(=O)Oc1ccccc1C(=O)O</code>。好處是可以直接餵給語言模型，壞處是字串合法不代表分子化學上存在。</p>
+<p><b class="t" data-k="fingerprint">分子指紋</b>：一串 0／1，每一位代表「分子裡有沒有某個特定結構片段」。把分子變成固定長度的向量，就能算相似度、丟進模型。</p>
+<p><b class="t" data-k="vae">變分自編碼器（VAE）</b>：一個「編碼器把分子壓成一組座標、解碼器再從座標還原分子」的模型。關鍵是中間那個<b class="t" data-k="latentspace">潛在空間</b>是<b>連續</b>的——你可以在裡面走一小步，解回來就是一個稍微不一樣的新分子。</p>
+<p style="margin:0"><b class="t" data-k="admet">ADMET</b>：吸收（Absorption）、分布（Distribution）、代謝（Metabolism）、排泄（Excretion）、毒性（Toxicity）。一個分子就算打得中標靶，ADMET 不行就當不成藥。</p></div>
+<div class="plain"><b class="h">白話說：為什麼潛在空間要「連續」</b>分子的世界是離散的：你不能有「0.5 個碳原子」。但最佳化演算法（梯度上升、貝氏最佳化）需要連續的東西才能一步一步往上爬。VAE 的作用就是<b>蓋一座橋</b>：把離散的分子對應到連續的座標，在座標上做最佳化，再解碼回分子。這和把類別變項轉成連續分數再建模的動機是一樣的。</div>
+<h3>讀完這一章，你應該能夠……</h3>
+<ol>
+<li>說明高通量篩選的目標與資料型態，以及為什麼需要電腦先篩。</li>
+<li>比較傳統指紋與神經指紋，並解釋 Tanimoto 相似度怎麼算。</li>
+<li>說明為什麼「一個原子一個原子生成」會產生大量無效分子，以及接合樹 VAE 怎麼解決。</li>
+<li>讀懂 TDC 結合親和力排行榜中「分布內 vs 分布外」的落差，並用流病語言解釋它。</li>
+<li>描述 Webster 如何用稀疏字典學習，從 CRISPR 擾動資料中還原基因的多效性。</li>
+</ol>
+<label class="done"><input type="checkbox" data-done="s0">這一節我讀完了</label>
+</div></section>
+
+<section id="s1"><div class="wrap">
+<h2>1　藥物開發流程與高通量篩選</h2>
+<h3>1.1　漏斗有多窄</h3>
+<p>第 3 頁用一張漏斗圖呈現藥物開發：每一個階段都有一個<b>轉換成功機率</b> p(TS)，從發現、臨床前、第一至三期、到送審上市，一路篩掉絕大多數候選。</p>
+<figure><img src="img/w10/s3.jpg" alt="藥物開發流程漏斗" loading="lazy"><figcaption><b>講義第 3 頁</b>　藥物開發各階段與轉換成功機率。NME：新分子實體；WIP：進行中的案子。</figcaption></figure>
+<p>第 4–5 頁把流程拆成五步，並對應 AI 可以切入的地方：</p>
+<figure><img src="img/w10/s5.jpg" alt="五個階段與 AI 的角色" loading="lazy"><figcaption><b>講義第 5 頁</b>　設計與發現（支援實驗室決策）、臨床前研究（安全性與動物試驗的基本問題）、臨床研究（預測藥物是否安全有效、找新用途）、FDA 審查（自動文件審閱）、上市後安全監測（用電子健康資料即時偵測不良反應）。</figcaption></figure>
+<div class="callout"><b class="h">流病讀法：第 5 階段就是你熟悉的領域</b>「用電子健康資料即時偵測不良事件」正是藥物流行病學（pharmacoepidemiology）。第 8 週 Decagon 用的 FAERS 自發通報、第 9 週 PROTON 的電子病歷 HR 分析，都落在這一格。整個課程裡，AI 最常被高估的也是這一格——因為這裡的挑戰主要不是模型，而是干擾與偏誤。</div>
+<h3>1.2　化學空間有多大</h3>
+<p>第 7 頁：類藥化學空間約有 <b>10<sup>60</sup></b> 種可能化合物，而人類實際可用的藥物只有約 <b>10<sup>4</sup></b> 個。</p>
+<figure><img src="img/w10/s7.jpg" alt="類藥化學空間" loading="lazy"><figcaption><b>講義第 7 頁</b>　10<sup>60</sup> 的化學空間 vs 約 10<sup>4</sup> 個可用藥物。</figcaption></figure>
+<div class="plain"><b class="h">白話說：10⁶⁰ 是什麼概念</b>可觀測宇宙的原子數大約是 10⁸⁰。換句話說，類藥分子的可能組合數，相當於宇宙原子總數開個根號再多一點。任何「全部試一遍」的策略都不可能，所以必須有辦法<b>聰明地只看一小塊</b>——這就是生成模型與主動學習要解決的事。</div>
+<h3>1.3　高通量篩選（HTS）</h3>
+<p>第 8–9 頁：<b class="t" data-k="hts">高通量篩選</b>是在一或多個試驗中測試數千到數十萬個化合物（生化、遺傳、藥理試驗），並與機器人整合成「自駕實驗室」。目標是快速找出生物系統的新調控因子。三個具體目的是：快速篩過大型化合物庫、有效率地找出有活性的化合物（再送進較慢、較準、較貴的試驗），以及<mark>用這些資料學出「什麼樣的化合物容易有活性」</mark>。</p>
+<p>第 10 頁：HTS 的資料型態包括——類別型（有活性／無活性、有毒／無毒）、連續型（單點或劑量反應）、多重讀值（不同波長或時間點；若是影像就更複雜，例如用於表型藥物發現的細胞染色 cell painting）。</p>
+<figure><img src="img/w10/s10.jpg" alt="HTS 資料型態" loading="lazy"><figcaption><b>講義第 10 頁</b>　單點讀值 vs 劑量反應曲線；右側為表型藥物發現的細胞染色影像。</figcaption></figure>
+<p>第 11–12 頁：要把 HTS 變成機器學習問題，必須先<b>描述分子結構</b>——各種離散或實數描述子、三維表面、二元指紋、學出來的分子嵌入。接著就能做<b>電腦模擬篩選</b>：用計算模型建議「該去篩哪些化合物」。</p>
+<div class="key"><strong>本節一句話</strong>化學空間 10⁶⁰、可用藥物 10⁴、HTS 一次能測 10⁵–10⁶。中間的落差，就是機器學習要補的位置：先用模型把候選縮小到值得做實驗的範圍。</div>
+<label class="done"><input type="checkbox" data-done="s1">這一節我讀完了</label>
+</div></section>
+
+<section id="s2"><div class="wrap">
+<h2>2　分子表徵：從指紋到神經指紋</h2>
+<h3>2.1　分子性質預測的整體架構</h3>
+<p>第 13 頁：化學資料庫 → 編碼成<b>潛在表徵空間</b>（自監督學習：結構相似的分子被嵌到相近的位置）→ 針對各個 ADMET 終點各微調一個預測器。常見的表徵包括神經指紋、注意力指紋、SMILES 描述子、Graphormer、Transformer-M 等。</p>
+<figure><img src="img/w10/s13.jpg" alt="分子性質預測架構" loading="lazy"><figcaption><b>講義第 13 頁</b>　同一組分子表徵，可以接到吸收、分布、代謝、排泄、毒性等多個微調預測器。</figcaption></figure>
+<p>第 14 頁：分子表徵可以用來做三件事——<b>搜尋</b>（給一個有效的分子，找結構相似的，或結構不同但同樣有效的）、<b>預測</b>（用已知有活性／無活性的分子，預測化學庫中哪些會有活性）、<b>分群</b>（這組分子會不會分成結構上不同的幾群）。</p>
+<h3>2.2　傳統指紋與 Tanimoto 相似度</h3>
+<p>第 16 頁：指紋有很多種。<b>鍵控指紋</b>（keyed fingerprint）每一位代表某個結構特徵存不存在；長度從 166 位到 4096 位甚至更長。指紋之間通常用 <b class="t" data-k="tanimoto">Tanimoto 係數</b>比較。</p>
+<figure><img src="img/w10/s16.jpg" alt="分子指紋" loading="lazy"><figcaption><b>講義第 16 頁</b>　分子 → 結構特徵 → 0／1 位元串。</figcaption></figure>
+<p>Tanimoto 係數的定義是「兩個指紋<b>都是 1</b> 的位數，除以<b>至少一個是 1</b> 的位數」：</p>
+$$T(A,B)=\frac{|A\cap B|}{|A\cup B|}=\frac{c}{a+b-c}$$
+<p>其中 a、b 分別是兩個分子各自為 1 的位數，c 是兩者同時為 1 的位數。</p>
+<div class="plain"><b class="h">白話說：Tanimoto 其實就是 Jaccard</b>如果你做過集合比較，這就是 Jaccard 指數：交集除以聯集。值域 0 到 1，1 代表指紋完全一樣。注意它<b>只看「有」不看「沒有」</b>——兩個分子「同樣都沒有某個片段」不會讓它們變得比較像。這在稀疏資料上是很合理的設計，和流病裡計算罕見暴露共現時的考量一樣。</div>
+<div class="widget" id="tanW">
+<h4>互動：Tanimoto 相似度計算器</h4>
+<p class="sub">點格子切換每個結構片段的有無（藍＝有）。下方即時算出 Tanimoto 係數。<b>示意</b>：真實指紋通常有數百到數千位。</p>
+<div id="tanGrid"></div>
+<div id="tanOut" class="mini"></div>
+</div>
+<h3>2.3　神經指紋</h3>
+<p>第 17–18 頁（Duvenaud et al., NeurIPS 2015；Altae-Tran et al., <i>ACS Central Science</i> 2017）：</p>
+<ol>
+<li><b>神經圖指紋</b>：用神經網路產生分子指紋；只用相鄰原子更新原子特徵；對不同的節點度數使用不同的權重。</li>
+<li><b>分子圖</b>：用卷積層與池化層、以相鄰原子更新原子特徵。</li>
+</ol>
+<figure><img src="img/w10/s18.jpg" alt="神經指紋" loading="lazy"><figcaption><b>講義第 18 頁</b>　神經圖指紋與分子圖卷積。本質上就是第 8 週的訊息傳遞，只是節點是原子、邊是化學鍵。</figcaption></figure>
+<p><b>為什麼神經指紋比較好？</b>（第 21 頁的實驗設計）傳統指紋的每一位，只能被「單一半徑的單一片段」啟動（除非發生雜湊碰撞）；神經指紋的每一位則可以被<b>同一種結構的各種變化</b>啟動，因此更容易解釋，也可以用較短的特徵向量。第 22–23 頁展示了「最能啟動某一維特徵的子結構」。</p>
+<figure><img src="img/w10/s22.jpg" alt="檢視神經指紋" loading="lazy"><figcaption><b>講義第 22 頁</b>　找出最能啟動某個神經指紋維度的分子子結構，用來檢查模型學到什麼。</figcaption></figure>
+<h3>2.4　圖距離不等於空間距離</h3>
+<p>第 19 頁提醒了一個重要限制：<mark>圖上的距離不一定對應三維結構中原子之間的歐氏距離</mark>。兩個在化學鍵上隔很遠的原子，摺疊後可能靠得很近。因此需要修改「圖距離」的定義，或直接引入三維結構。</p>
+<figure><img src="img/w10/s19.jpg" alt="圖 vs 三維結構" loading="lazy"><figcaption><b>講義第 19 頁</b>　圖上的距離與三維空間中的距離可能差很多。</figcaption></figure>
+<h3>2.5　資料集與結論</h3>
+<p>第 20 頁：<b class="t" data-k="tdc">Therapeutics Data Commons</b>（TDC，NeurIPS 2021；<i>Nature Chemical Biology</i> 2022）收錄 22 個 ADMET 終點的資料集：</p>
+<ul>
+<li><b>A 吸收</b>：Caco2 細胞通透性、腸道吸收 HIA、P-醣蛋白 Pgp、生體可用率、親脂性、溶解度</li>
+<li><b>D 分布</b>：血腦屏障 BBB、血漿蛋白結合率 PPBR、分布體積 VDss</li>
+<li><b>M 代謝</b>：CYP2C9／2D6／3A4 的抑制與受質</li>
+<li><b>E 排泄</b>：半衰期、肝細胞清除率、微粒體清除率</li>
+<li><b>T 毒性</b>：急性毒性 LD50、hERG 阻斷、Ames 致突變性、藥物引起的肝損傷</li>
+</ul>
+<p>第 24 頁的三個結論：<mark>沒有任何一個方法在所有情境都最好</mark>；<b>預訓練會提升表現</b>；整體而言<b>預訓練過的圖模型是最強的預測器</b>。</p>
+<div class="callout"><b class="h">流病讀法：「沒有一個方法總是最好」為什麼重要</b>這和統合分析裡「不同研究結論不一致」是同一件事：表現取決於終點、資料量與分布。所以看到任何「我們的模型最好」的宣稱，第一個該問的是<b>在哪個基準、哪個切分方式、重複幾次</b>。TDC 的價值正是提供一個固定的比較場。</div>
+<div class="key"><strong>本節一句話</strong>分子要先變成向量才能建模。傳統指紋是固定規則的 0／1 位元串（用 Tanimoto 比較），神經指紋則是學出來的、可被同一結構的各種變化啟動，因此更可解釋也更短。別忘了圖距離 ≠ 空間距離。</div>
+<label class="done"><input type="checkbox" data-done="s2">這一節我讀完了</label>
+</div></section>
+
+<section id="s3"><div class="wrap">
+<h2>3　分子生成：接合樹變分自編碼器</h2>
+<h3>3.1　目標</h3>
+<p>第 26–28 頁：生成模型要做兩件事——<b>從頭生成高效價的分子</b>（第 27 頁展示了一整頁模型生成的分子，每個底下標著預測效價 5.30、4.93、4.49……），以及<b>修改既有分子以提高效價</b>（第 28 頁：原分子效價 4.00、3.03、2.69，修改後提高）。</p>
+<h3>3.2　分子 VAE 與潛在空間最佳化</h3>
+<p>第 29 頁（Gómez-Bombarelli et al., 2016）：編碼器把分子壓進潛在空間，解碼器再還原。在這個連續空間裡可以做兩種最佳化：</p>
+<ul>
+<li><b class="t" data-k="bayesopt">貝氏最佳化</b>：在整個潛在空間中搜尋「最好的藥」（全域）。</li>
+<li><b>梯度上升</b>：從某個分子出發往效價升高的方向走一小步，「做出更好的藥」（局部）。</li>
+</ul>
+<figure><img src="img/w10/s29.jpg" alt="分子變分自編碼器" loading="lazy"><figcaption><b>講義第 29 頁</b>　編碼器 → 潛在空間（接效價預測器）→ 解碼器；在潛在空間上做貝氏最佳化或梯度上升。</figcaption></figure>
+<h3>3.3　為什麼「一個原子一個原子」生成行不通</h3>
+<p>第 30 頁：逐節點生成時，中間狀態常常<b>化學上無效</b>（違反價數規則），而且：</p>
+<ul>
+<li>不是每一張圖都是化學上有效的分子。</li>
+<li>無效的中間狀態很難驗證。</li>
+<li>中間步驟非常長，訓練困難（Li et al., 2018）。</li>
+</ul>
+<figure><img src="img/w10/s30.jpg" alt="逐節點生成" loading="lazy"><figcaption><b>講義第 30 頁</b>　逐節點生成：Valid → Invalid → Invalid → Invalid → Valid，中間經過大量無效狀態。</figcaption></figure>
+<div class="plain"><b class="h">白話說：價數規則是什麼</b>每種原子能接的鍵數是固定的：碳 4、氮 3、氧 2、氫 1。如果你在生成過程中給了碳第 5 根鍵，這個分子在現實中就不存在。逐原子生成就像一個字母一個字母拼單字——中途幾乎都不是真的單字；而<b>逐片段</b>生成像用詞根拼字，每一步都還是合法的東西。</div>
+<h3>3.4　解法：先生成「樹」，再長成「圖」</h3>
+<p>第 31–33 頁：真實分子是由<b>官能基</b>與<b>芳香環</b>這些現成的零件組成的。做法是<b class="t" data-k="treedecomp">樹分解</b>——把分子拆成一群群重疊的小簇（cluster），這些簇彼此的連接關係構成一棵<b class="t" data-k="junctiontree">接合樹</b>。在 25 萬個分子上，這套零件的<b>詞彙量不到 800 個</b>。</p>
+<figure><img src="img/w10/s33.jpg" alt="樹分解" loading="lazy"><figcaption><b>講義第 33 頁</b>　分子 → 簇 → 接合樹；下方是簇的標籤詞彙表（環、官能基等）。先生成接合樹，再一組一組長成完整的圖。</figcaption></figure>
+<p>第 32 頁對比兩種生成粒度：逐節點每一步都可能無效；<b>逐組</b>（group by group）則是——動作序列較短、容易檢查有效性、每一步都有效。</p>
+<div class="widget" id="genW">
+<h4>互動：逐原子 vs 逐片段生成</h4>
+<p class="sub">左邊按「加一個原子」，右邊按「加一個片段」，看兩種策略走到完整分子的過程中有多少中間狀態是無效的。<b>示意</b>模型：以價數規則簡化判斷。</p>
+<div class="grid2" id="genBox"></div>
+<div id="genOut" class="mini"></div>
+</div>
+<h3>3.5　JT-VAE 的四個零件</h3>
+<p>第 34、43、51 頁是同一張架構圖：分子同時有兩種表示——<b>分子圖 G</b> 與<b>接合樹 T</b>，各自編碼成 \(z_G\) 與 \(z_T\)，解碼時先解出樹、再長出圖。</p>
+<figure><img src="img/w10/s34.jpg" alt="JT-VAE 架構" loading="lazy"><figcaption><b>講義第 34 頁</b>　分子 → 分子圖 G 與（經樹分解得到的）接合樹 T → 各自編碼成 z<sub>G</sub>、z<sub>T</sub> → 解碼。</figcaption></figure>
+<table class="stack"><thead><tr><th>零件</th><th>做什麼</th><th>講義頁</th></tr></thead><tbody>
+<tr><td><b>圖編碼器</b></td><td>神經訊息傳遞網路（MPN）：節點特徵 → 1 跳鄰域 → 2 跳鄰域 → 得到每個原子的 h<sub>u</sub>，再<b>平均池化</b>得到 z<sub>G</sub></td><td>35–40、42</td></tr>
+<tr><td><b>樹編碼器</b></td><td>在接合樹上傳訊息 m<sub>ij</sub>，以捕捉<b>長程交互作用</b>；取<b>根節點</b>的表徵作為 z<sub>T</sub></td><td>41–42</td></tr>
+<tr><td><b>樹解碼器</b></td><td>兩個預測交替進行：<b>拓撲預測</b>（要往下長一個子節點，還是回溯？）與<b>標籤預測</b>（這個節點是哪一種簇？）。用 GRU 編碼當前狀態的整棵子樹</td><td>44–48</td></tr>
+<tr><td><b>圖解碼器</b></td><td>把簇真正組裝成分子：枚舉各種合併方式 → 用圖編碼器編碼每個候選 → 用 \(f^a_i(G_i)=h_{G_i}\cdot z_G\) 給每個候選打分</td><td>49–50</td></tr>
+</tbody></table>
+<figure><img src="img/w10/s46.jpg" alt="樹解碼器" loading="lazy"><figcaption><b>講義第 46 頁</b>　樹解碼器的兩種預測：拓撲預測決定展開或回溯，標籤預測決定節點的種類。</figcaption></figure>
+<div class="plain"><b class="h">白話說：為什麼要分成「樹」和「圖」兩層</b>你可以把接合樹想成分子的<b>骨架草圖</b>（有哪些零件、怎麼串），分子圖是<b>完稿</b>（零件確切怎麼對接、原子怎麼接在一起）。先畫草圖再上細節，比直接一筆畫完整張圖容易得多，而且草圖階段就能保證每個零件都合法。</div>
+<h3>3.6　實驗結果</h3>
+<p>第 52–53 頁：資料是 ZINC 資料庫的 25 萬個化合物；對照方法分成 SMILES 字串類（Grammar VAE、Syntax-directed VAE）與圖類（Graph VAE、DeepGMG）。</p>
+<p><b>生成有效性</b>（第 54 頁，從高斯先驗抽樣出來的分子有幾成化學上有效）：</p>
+<div class="scroll"><table><thead><tr><th>方法</th><th class="n">有效比例（%）</th></tr></thead><tbody>
+<tr><td>GVAE</td><td class="n">7.2</td></tr>
+<tr><td>GraphVAE</td><td class="n">13.5</td></tr>
+<tr><td>SD-VAE</td><td class="n">43.5</td></tr>
+<tr><td>DeepGMG</td><td class="n">89.2</td></tr>
+<tr><td>JT-VAE（不做檢查）</td><td class="n">93.5</td></tr>
+<tr><td><b>JT-VAE</b></td><td class="n"><b>100</b></td></tr>
+</tbody></table></div>
+<figure><img src="img/w10/s54.jpg" alt="生成有效性比較" loading="lazy"><figcaption><b>講義第 54 頁</b>　JT-VAE 在生成階段逐步檢查化學有效性，因此可以做到 100%。</figcaption></figure>
+<p><b>全域最佳化</b>（第 56 頁，性質為「溶解度＋易合成性」，數值是找到的最佳分子的性質分數）：CVAE 1.98、GVAE 2.94、SD-VAE 4.04、<b>JT-VAE 5.30</b>。</p>
+<figure><img src="img/w10/s56.jpg" alt="全域最佳化結果" loading="lazy"><figcaption><b>講義第 56 頁</b>　左為貝氏最佳化流程（潛在空間上接高斯過程做性質預測），右為各方法找到的最佳分子分數。</figcaption></figure>
+<p><b>局部最佳化</b>（第 58–60 頁）：從一個分子出發做梯度上升，橫軸是「保留原始結構的程度」，縱軸是平均改善幅度。保留度要求越低（0.2）可以改善越多（1.91），要求保留 0.4 改善 1.68，保留 0.6 則為 0.84。</p>
+<div class="plain"><b class="h">白話說：這個取捨很像臨床上的「換藥」</b>你可以大改一個分子來衝高效價，但改太多就不再是原來的藥，先前累積的安全性與藥動學資料全部作廢；保留越多原始結構，改善空間越小但風險越低。圖上那條下降的線，就是這個取捨的量化版本。</div>
+<div class="key"><strong>本節一句話</strong>分子生成的關鍵不是用多大的模型，而是<b>選對生成的粒度</b>。逐原子生成會經過大量化學上無效的中間狀態；JT-VAE 先生成接合樹（不到 800 種零件）再組裝成圖，有效率達 100%，全域最佳化分數 5.30 也明顯領先。</div>
+<label class="done"><input type="checkbox" data-done="s3">這一節我讀完了</label>
+</div></section>
+
+<section id="s4"><div class="wrap">
+<h2>4　結合親和力與蛋白質口袋設計</h2>
+<h3>4.1　結合的幾何建模</h3>
+<p>第 62 頁：預測<b class="t" data-k="bindaff">結合親和力</b>的典型做法是——藥物分子與蛋白質各用一個 GNN 編碼，合成一張圖後輸出一個親和力數值。</p>
+<figure><img src="img/w10/s62.jpg" alt="結合的幾何建模" loading="lazy"><figcaption><b>講義第 62 頁</b>　兩個 GNN 分別編碼配體與蛋白質，再預測結合親和力。</figcaption></figure>
+<h3>4.2　這一週最重要的一張表：時間上的分布外泛化</h3>
+<p>第 63 頁是 TDC 的 DTI-DG 排行榜（資料來自 BindingDB）。它的切分方式不是隨機，而是<b>依年份</b>：</p>
+<ul>
+<li><b>分布內</b>（In-Distribution）：2013–2018 年，與訓練資料同分布。</li>
+<li><b>分布外</b>（Out-of-Distribution）：2019–2021 年，是真正的測試目標。</li>
+<li>指標是五次隨機重複的 Pearson 相關係數平均與標準差。</li>
+</ul>
+<figure><img src="img/w10/s63.jpg" alt="TDC DTI-DG 排行榜" loading="lazy"><figcaption><b>講義第 63 頁</b>　七種領域泛化方法在 2013–2021 各年的 Pearson 相關係數熱圖。左半（2013–2018）普遍在 0.7 上下，右半（2019–2021）明顯下滑，2021 年甚至接近 0。</figcaption></figure>
+<p>以最基本的 ERM（經驗風險最小化，就是一般的「把訓練誤差壓最低」）為例：</p>
+<div class="scroll"><table><thead><tr><th>年份</th><th class="n">2013</th><th class="n">2015</th><th class="n">2018</th><th class="n">2019</th><th class="n">2020</th><th class="n">2021</th></tr></thead><tbody>
+<tr><td>ERM 的 Pearson r</td><td class="n">0.747</td><td class="n">0.727</td><td class="n">0.677</td><td class="n">0.415</td><td class="n">0.538</td><td class="n">0.061</td></tr>
+</tbody></table></div>
+<p>講義列出的七種方法與它們的策略：<b>ERM</b>（最小化所有領域的平均誤差）、<b>MMD</b>（最小化跨領域的最大平均差異）、<b>CORAL</b>（對齊各領域特徵的平均數與共變異數）、<b>IRM</b>（用跨領域一致的線性分類器來最佳化特徵）、<b>GroupDRO</b>（對誤差較大的領域加重權重）、<b>邊際遷移學習 MTL</b>（用邊際分布擴充特徵）、<b>ANDMask</b>（遮掉在各領域間方向不一致的梯度）。</p>
+<div class="widget" id="shiftW">
+<h4>互動：看模型隨時間「失準」</h4>
+<p class="sub">講義第 63 頁的實際數值。切換方法，看它在 2013–2021 各年的 Pearson 相關係數；灰底為分布內（訓練同期），橘底為分布外（未來年份）。</p>
+<div class="btns" id="shiftBtns"></div>
+<svg id="shiftSvg" class="gsvg" viewBox="0 0 520 240" role="img" aria-label="各年 Pearson 相關係數"></svg>
+<div id="shiftOut" class="mini"></div>
+</div>
+<div class="callout"><b class="h">流病讀法：這就是「外部效度」的量化版</b>
+<p>一個模型在 2013–2018 年的資料上 r ≈ 0.70，看起來很不錯；放到 2021 年卻掉到 0.06——<b>幾乎等於沒有預測力</b>。為什麼？因為被研究的標靶、被合成的化學骨架、甚至量測方法都隨時間改變，這是典型的<b>分布偏移</b>（dataset shift）。</p>
+<p>對照你熟悉的概念：這等同於「在 A 世代建立的風險預測模型，搬到 B 世代就失準」。流病的處理方式是<b>外部驗證</b>與<b>重新校準</b>；機器學習這邊則發展出上面那七種領域泛化方法——但從表上可以看到，<mark>沒有任何一種真正解決問題</mark>，最好的方法在 2021 年也只有 0.07 左右。</p>
+<p style="margin:0">所以評讀任何「我們的 AI 模型 AUC 0.9」時，第一個要問的永遠是：<b>切分方式是隨機還是依時間／依機構？</b>隨機切分幾乎一定會高估。</p></div>
+<h3>4.3　蛋白質宇宙與序列－結構共同設計</h3>
+<p>第 64 頁：已知的蛋白質宇宙規模（約 20<sup>300</sup> 種可能序列組合，遠大於已被探索的部分）。第 65 頁列出一系列序列－結構蛋白質生成的研究（<i>Nature Methods</i> 2024、<i>Nature Chemical Biology</i> 2022、<i>Nature Machine Intelligence</i> 2024、NeurIPS、ICML）。</p>
+<figure><img src="img/w10/s64.jpg" alt="蛋白質宇宙" loading="lazy"><figcaption><b>講義第 64 頁</b>　蛋白質序列空間的規模。</figcaption></figure>
+<h3>4.4　PocketGen</h3>
+<p>第 66–67 頁：<b>PocketGen</b> 的目標是——<mark>反覆修正蛋白質口袋的序列與結構，使它與目標小分子配體的結合親和力最大</mark>。架構包含：</p>
+<ul>
+<li><b>雙層圖 Transformer</b>（bilevel graph transformer）：同時建模<b>殘基／配體層級</b>的交互作用與<b>原子層級</b>的交互作用。</li>
+<li><b>序列修正</b>：口袋序列一開始是未知的（寫成 …FDGK???????FPP…），經過反覆修正逐步填上（…FDGKDGLLAHAFPP…）。</li>
+<li>搭配<b>結構接合層</b>（structural adapter layer）與瓶頸前饋網路，接到序列解碼器。</li>
+</ul>
+<figure><img src="img/w10/s66.jpg" alt="PocketGen 的反覆修正" loading="lazy"><figcaption><b>講義第 66 頁</b>　從配體與蛋白質口骨架出發，雙層圖 Transformer 反覆修正，把未知殘基逐步填入。</figcaption></figure>
+<p>第 68 頁的結果（NeurIPS 2023；<i>Nature Machine Intelligence</i> 2024）：PocketGen 在<b>結構有效性</b>、<b>胺基酸序列還原率</b>與<b>與目標配體的結合親和力</b>三方面都有提升，<b>生成效率</b>也較好，並呈現隨蛋白質語言模型規模增加而提升的趨勢。</p>
+<p>第 69 頁展示它可以為抗體、酵素與生物感測器設計口袋，目標配體包括皮質醇（HCY）、阿哌沙班（APX）與吩坦尼（7V7），並標出氫鍵、疏水性交互作用、π 堆疊與 π-陽離子交互作用等。</p>
+<figure><img src="img/w10/s69.jpg" alt="PocketGen 的設計案例" loading="lazy"><figcaption><b>講義第 69 頁</b>　三個目標配體的原始口袋序列與 PocketGen 設計的序列對照，以及各種分子間交互作用的標示。</figcaption></figure>
+<div class="callout"><b class="h">注意這裡的「驗證」停在哪裡</b>結構有效性、序列還原率與<b>預測的</b>結合親和力，都是計算指標。把設計出來的口袋真的表現出來、純化、測活性，是另一個量級的工作。閱讀這類論文時，請區分「<b>預測</b>親和力提升」與「<b>實測</b>親和力提升」。</div>
+<label class="done"><input type="checkbox" data-done="s4">這一節我讀完了</label>
+</div></section>
+
+<section id="s5"><div class="wrap">
+<h2>5　高通量擾動與 Webster：用稀疏字典學出「基因在做什麼」</h2>
+<h3>5.1　目標與資料</h3>
+<p>第 72–73 頁：目標是<mark>以非監督學習的方式學出基因的多效性</mark>，並應用在治療上。資料是<b>基因擾動量測</b>（例如 CRISPR 敲除後細胞適應度的變化）。為什麼用擾動資料，而不用其他資料型態？</p>
+<ul>
+<li><b>轉錄體</b>：基因共表現是共功能的<b>必要但不充分</b>條件。</li>
+<li><b>蛋白質交互作用</b>：直接交互作用<b>不是</b>共功能的必要條件。</li>
+</ul>
+<div class="plain"><b class="h">白話說：為什麼擾動資料比較有力</b>共表現與交互作用都是「觀察」：兩個基因同時出現、或物理上碰在一起，不代表它們做同一件事。擾動是「<b>介入</b>」：我把這個基因關掉，看會發生什麼。這正是流病裡觀察性研究與試驗的差別——擾動篩選就是細胞層級的隨機試驗。</div>
+<h3>5.2　Webster 的三個要求</h3>
+<p>第 74–75 頁：Webster 學的是滿足三個條件的低維向量嵌入——<b>稀疏</b>、<b>潛在維度具生物學意義</b>、<b>能處理不同細胞情境之間的冗餘</b>。具體做法是學一個<b class="t" data-k="dictlearn">字典矩陣</b>，<mark>以稀疏的方式近似基因的效應</mark>，同時保留基因之間可解釋的關係，並處理細胞情境間的冗餘。</p>
+<p>第 77 頁：關鍵參數有兩個——<b>字典大小 K</b>（要學幾個「功能」）與<b>載荷的稀疏度 T</b>（每個基因最多可以由幾個功能組成）。</p>
+<figure><img src="img/w10/s75.jpg" alt="Webster 的做法" loading="lazy"><figcaption><b>講義第 75 頁</b>　學一個字典矩陣稀疏地近似基因效應，同時保留基因間關係並處理細胞情境的冗餘。</figcaption></figure>
+<div class="plain"><b class="h">白話說：什麼是「稀疏字典學習」</b>想像你要描述一萬種顏料，但只用 20 種原色去調。字典就是那 20 種原色（＝潛在的生物功能），每個顏料的配方（＝載荷）只准用其中<b>少數幾種</b>（這就是稀疏）。稀疏很重要：如果允許每個基因用上全部 20 種，配方就沒有解釋力了；限制成 2–3 種，你才能說「這個基因主要在做 A 和 B 兩件事」。</div>
+<h3>5.3　應用一：基因毒性篩選——H2AFX 的多效性被自動還原</h3>
+<p>第 81–83 頁：Webster 把輸入的資料矩陣近似成「字典矩陣 × 載荷矩陣」的乘積，學到的「基因對功能」載荷<mark>還原了訓練時被刻意隱藏的生物基因集</mark>。</p>
+<p>最漂亮的例子是第 83 頁：</p>
+$$\text{H2AFX 的適應度效應}\approx 1.4\times(\text{同源重組})+0.8\times(\text{非同源末端接合})$$
+<p>測量值與近似值的 Pearson 相關係數為 <b>0.76</b>；而這兩個功能是<b>在模型訓練時被隱藏起來的</b>。同源重組這一維的高載荷處理包括 olaparib 與喜樹鹼（camptothecin），末端接合那一維則包括 KBrO₃、游離輻射、bleomycin、pyridostatin、etoposide、doxorubicin。</p>
+<figure><img src="img/w10/s83.jpg" alt="Webster 還原 H2AFX 的多效性" loading="lazy"><figcaption><b>講義第 83 頁</b>　H2AFX ≈ 1.4 × 同源重組 + 0.8 × 非同源末端接合，Pearson r = 0.76。右側標出各維度上載荷最高的處理（藥物／毒物）。</figcaption></figure>
+<div class="callout"><b class="h">和第 9 週接起來</b>第 9 週 PINNACLE 用 H2AFX 說明「同一蛋白質在不同情境中角色不同」，並對應 olaparib（同源重組）與 doxorubicin（末端接合）。這一頁正是那個主張的<b>資料證據</b>：從擾動矩陣直接分解出這兩個成分，而且和 olaparib／doxorubicin 分別對上了。兩週連起來看，說服力強很多。</div>
+<p>第 84 頁還展示了潛在空間的<b>線性語意</b>：<code>H2AFX − 末端接合 + 范可尼貧血 ≈ RAD51B</code>。</p>
+<div class="widget" id="webW">
+<h4>互動：稀疏字典與線性語意</h4>
+<p class="sub">調整兩個功能的載荷，看近似的適應度曲線與實測曲線有多接近（相關係數即時更新）。講義的解是 1.4 與 0.8。<b>示意</b>資料：以講義的載荷為基準合成。</p>
+<div id="webCtl"></div>
+<svg id="webSvg" class="gsvg" viewBox="0 0 520 200" role="img" aria-label="實測與近似的適應度效應"></svg>
+<div id="webOut" class="mini"></div>
+</div>
+<h3>5.4　應用二：癌症適應度篩選</h3>
+<p>第 85–87 頁：多效性基因在潛在空間中<b>遵守線性語意</b>，例如：</p>
+$$\text{SHOC2}\approx\text{活化的 KRAS}+\text{活化的 NRAS}+\text{EGFR 訊號}+\text{FGFR 訊號}$$
+<p>第 87 頁展示基因與功能的<b>聯合嵌入空間</b>，能捕捉癌症中可解釋的生物過程。</p>
+<figure><img src="img/w10/s86.jpg" alt="SHOC2 的線性語意" loading="lazy"><figcaption><b>講義第 86 頁</b>　SHOC2 可以寫成四個訊號功能的線性組合。</figcaption></figure>
+<div class="plain"><b class="h">白話說：為什麼這叫「語意」</b>這是刻意借用第 2 週詞嵌入的著名例子（國王 − 男人 + 女人 ≈ 女王）。那裡的向量加減對應詞義的組合；這裡的向量加減對應<b>生物功能的組合</b>。講義第 91 頁直接說：「類比於詞義，基因可以被建模成潛在生物功能上的分布。」</div>
+<h3>5.5　應用三：化合物敏感性篩選與作用機制</h3>
+<p>第 88–90 頁：把化合物也建模成「從 CRISPR 訊號中學到的那些功能」的混合。相似度高的連結代表有用、且過去未被認知的關係：</p>
+<ul>
+<li>兩個在同一條路徑上運作的蛋白質之間；</li>
+<li>一個小分子與它的蛋白質標靶之間；</li>
+<li>兩個功能相似但<b>結構不相似</b>的小分子之間。</li>
+</ul>
+<p>這樣一份連結目錄，可以當成化合物的<b>功能查找表</b>，用來預測敏感性與基因毒性輪廓，並指引治療用途。第 90 頁顯示化合物被嵌在它們<b class="t" data-k="moa">作用機制</b>相對應的基因功能附近。</p>
+<figure><img src="img/w10/s90.jpg" alt="化合物與作用機制" loading="lazy"><figcaption><b>講義第 90 頁</b>　化合物被嵌入在反映其作用機制的基因功能附近。</figcaption></figure>
+<h3>5.6　總結與工具</h3>
+<p>第 91 頁的三點收穫：</p>
+<ol>
+<li>類比於詞義，基因可以建模成<b>潛在生物功能上的分布</b>。</li>
+<li><b>稀疏學習</b>是從高維化學與基因擾動資料中學出生物功能的有效策略。</li>
+<li>新的擾動可以被<b>投影</b>到已經學好的空間中。</li>
+</ol>
+<p>第 92 頁：工具網址為 depmap.org/webster。</p>
+<div class="key"><strong>本節一句話</strong>擾動是介入而非觀察，因此比共表現更能說明共功能。Webster 用稀疏字典學習把基因效應分解成少數幾個「功能」的線性組合，在完全沒有先驗知識的情況下還原了 H2AFX 的多效性（1.4×同源重組 + 0.8×末端接合，r = 0.76），並能把化合物投影進同一個空間來推測作用機制。</div>
+<label class="done"><input type="checkbox" data-done="s5">這一節我讀完了</label>
+</div></section>
+
+<section id="s6"><div class="wrap">
+<h2>本章重點回顧</h2>
+<div class="recap">
+<ol>
+<li><b>規模</b>：類藥化學空間 10⁶⁰、可用藥物約 10⁴、HTS 一次 10⁵–10⁶。模型的角色是縮小候選範圍。</li>
+<li><b>表徵</b>：傳統指紋是固定規則的 0／1 串，用 Tanimoto（＝Jaccard）比較；神經指紋是學出來的，可被同一結構的多種變化啟動，更可解釋。TDC 的結論是「沒有單一最佳方法，但預訓練的圖模型整體最強」。</li>
+<li><b>生成粒度決定成敗</b>：逐原子生成會經過大量違反價數規則的無效狀態；JT-VAE 先生成接合樹（&lt;800 種零件）再組裝，有效率 100%，全域最佳化分數 5.30。</li>
+<li><b>局部最佳化的取捨</b>：保留原結構越多，可改善的幅度越小（0.2→1.91、0.4→1.68、0.6→0.84）。</li>
+<li><b>分布外泛化是真正的瓶頸</b>：TDC DTI-DG 上，ERM 在 2013–2018 年 r ≈ 0.70，到 2021 年只剩 0.06；七種領域泛化方法都沒能真正解決。這就是流病的外部效度問題。</li>
+<li><b>PocketGen</b>：雙層圖 Transformer 反覆修正口袋的序列與結構，提升結構有效性、序列還原率與預測親和力——但驗證仍停在計算層面。</li>
+<li><b>Webster</b>：稀疏字典學習把基因效應寫成少數功能的線性組合，無先驗知識還原 H2AFX 的多效性（r = 0.76），並讓化合物與基因共用一個可解釋空間。</li>
+</ol>
+</div>
+<label class="done"><input type="checkbox" data-done="s6">重點回顧完成</label>
+</div></section>
+
+<section id="s7"><div class="wrap">
+<h2>名詞表</h2>
+<p>本週出現的名詞，依出現順序排列。可輸入中文或英文搜尋。</p>
+<input class="gs" id="gs" type="search" placeholder="搜尋名詞，例如：指紋、潛在空間、分布偏移" aria-label="搜尋名詞">
+<div class="gl" id="gl"></div>
+</div></section>
+
+<section id="s8"><div class="wrap">
+<h2>自我測驗：25 題選擇題</h2>
+<p>每題選一個答案，選完會立刻顯示對錯與解析。</p>
+<div id="quiz"></div>
+<div class="score"><span id="sc">已作答 0／25　答對 0 題</span><button type="button" id="reset">重新作答</button></div>
+</div></section>
+<footer><div class="wrap">本週依哈佛 AIM 2 第 10 講投影片（Marinka Zitnik）改寫；標示「補充」「流病讀法」的段落與互動工具中的示意數值為依原始論文或通用知識補充，非講義原文。投影片截圖版權屬原作者，僅供個人學習。</div></footer>
